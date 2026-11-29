@@ -35,6 +35,9 @@ export const runs = pgTable('runs', {
         .notNull()
         .references(() => tenants.id, { onDelete: 'cascade' }),
     runName: text('run_name').notNull(),
+    rawTestRunName: text('raw_test_run_name'),
+    executorName: text('executor_name'),
+    executorEmail: text('executor_email'),
     projectName: text('project_name').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     endedAt: timestamp('ended_at', { withTimezone: true }).notNull(),

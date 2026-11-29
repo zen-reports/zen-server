@@ -54,19 +54,45 @@ runsRouter.get('/', async (c) => {
 runsRouter.post('/', async (c) => {
     const tenantId = c.get('tenantId');
     const body = await c.req.json();
-    const { runId, runName, projectName, startedAt, endedAt, runDurationMs, runSequentialDurationMs, runTotal, runPassed, runFlaky = 0, runFailed, runSkipped, runTimedOut = 0, runInterrupted = 0, runWorkers, runProjects, stepAssertions = 0, stepActions = 0, stepNetwork = 0, stepHooks = 0, stepWaits = 0, stepOthers = 0, gitBranch, gitCommit, gitCommitFull, playwrightVersion, osName, testCases: incomingTestCases = [], attachments: incomingAttachments = [], } = body;
+    const { runId, runName, rawTestRunName, executorName, executorEmail, projectName, startedAt, endedAt, runDurationMs, runSequentialDurationMs, runTotal, runPassed, runFlaky = 0, runFailed, runSkipped, runTimedOut = 0, runInterrupted = 0, runWorkers, runProjects, stepAssertions = 0, stepActions = 0, stepNetwork = 0, stepHooks = 0, stepWaits = 0, stepOthers = 0, gitBranch, gitCommit, gitCommitFull, playwrightVersion, osName, testCases: incomingTestCases = [], attachments: incomingAttachments = [], } = body;
     if (!runId || !runName || !startedAt || !endedAt) {
         return c.json({ error: 'Missing required run fields (runId, runName, startedAt, endedAt)' }, 400);
     }
     // Atomic transaction for run ingestion and related test case / details records
+    let resolvedRunName = runName;
     await db.transaction(async (tx) => {
+        if (typeof rawTestRunName === 'string' && rawTestRunName.includes('{N}')) {
+            const recentRuns = await tx
+                .select({ runName: runs.runName })
+                .from(runs)
+                .where(eq(runs.tenantId, tenantId))
+                .orderBy(desc(runs.startedAt))
+                .limit(100);
+            let maxNumberFound = 0;
+            for (const item of recentRuns) {
+                if (!item.runName)
+                    continue;
+                const match = item.runName.match(/#(\d+)\b/);
+                if (match) {
+                    const num = parseInt(match[1], 10);
+                    if (!Number.isNaN(num) && num > maxNumberFound) {
+                        maxNumberFound = num;
+                    }
+                }
+            }
+            const nextN = maxNumberFound > 0 ? maxNumberFound + 1 : recentRuns.length + 1;
+            resolvedRunName = rawTestRunName.replaceAll('{N}', String(nextN));
+        }
         // Insert or update run
         await tx
             .insert(runs)
             .values({
             id: runId,
             tenantId,
-            runName,
+            runName: resolvedRunName,
+            rawTestRunName: rawTestRunName || null,
+            executorName: executorName || null,
+            executorEmail: executorEmail || null,
             projectName: projectName || 'Default',
             startedAt: new Date(startedAt),
             endedAt: new Date(endedAt),
@@ -96,7 +122,10 @@ runsRouter.post('/', async (c) => {
             .onConflictDoUpdate({
             target: runs.id,
             set: {
-                runName,
+                runName: resolvedRunName,
+                rawTestRunName: rawTestRunName || null,
+                executorName: executorName || null,
+                executorEmail: executorEmail || null,
                 projectName: projectName || 'Default',
                 startedAt: new Date(startedAt),
                 endedAt: new Date(endedAt),
@@ -204,7 +233,7 @@ runsRouter.post('/', async (c) => {
             }
         }
     });
-    return c.json({ success: true, runId }, 201);
+    return c.json({ success: true, runId, runName: resolvedRunName }, 201);
 });
 /**
  * GET /api/v1/runs/:runId - Fetch run summary, test cases overview, and attachments

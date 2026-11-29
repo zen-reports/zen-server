@@ -67,6 +67,9 @@ runsRouter.post('/', async (c) => {
   const {
     runId,
     runName,
+    rawTestRunName,
+    executorName,
+    executorEmail,
     projectName,
     startedAt,
     endedAt,
@@ -104,14 +107,41 @@ runsRouter.post('/', async (c) => {
   }
 
   // Atomic transaction for run ingestion and related test case / details records
+  let resolvedRunName = runName;
   await db.transaction(async (tx) => {
+    if (typeof rawTestRunName === 'string' && rawTestRunName.includes('{N}')) {
+      const recentRuns = await tx
+        .select({ runName: runs.runName })
+        .from(runs)
+        .where(eq(runs.tenantId, tenantId))
+        .orderBy(desc(runs.startedAt))
+        .limit(100);
+
+      let maxNumberFound = 0;
+      for (const item of recentRuns) {
+        if (!item.runName) continue;
+        const match = item.runName.match(/#(\d+)\b/);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (!Number.isNaN(num) && num > maxNumberFound) {
+            maxNumberFound = num;
+          }
+        }
+      }
+      const nextN = maxNumberFound > 0 ? maxNumberFound + 1 : recentRuns.length + 1;
+      resolvedRunName = rawTestRunName.replaceAll('{N}', String(nextN));
+    }
+
     // Insert or update run
     await tx
       .insert(runs)
       .values({
         id: runId,
         tenantId,
-        runName,
+        runName: resolvedRunName,
+        rawTestRunName: rawTestRunName || null,
+        executorName: executorName || null,
+        executorEmail: executorEmail || null,
         projectName: projectName || 'Default',
         startedAt: new Date(startedAt),
         endedAt: new Date(endedAt),
@@ -141,7 +171,10 @@ runsRouter.post('/', async (c) => {
       .onConflictDoUpdate({
         target: runs.id,
         set: {
-          runName,
+          runName: resolvedRunName,
+          rawTestRunName: rawTestRunName || null,
+          executorName: executorName || null,
+          executorEmail: executorEmail || null,
           projectName: projectName || 'Default',
           startedAt: new Date(startedAt),
           endedAt: new Date(endedAt),
@@ -274,7 +307,7 @@ runsRouter.post('/', async (c) => {
     }
   });
 
-  return c.json({ success: true, runId }, 201);
+  return c.json({ success: true, runId, runName: resolvedRunName }, 201);
 });
 
 /**

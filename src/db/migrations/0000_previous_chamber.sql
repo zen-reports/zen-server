@@ -17,6 +17,7 @@ CREATE TABLE "attachments" (
 	"test_file" text NOT NULL,
 	"test_title" text NOT NULL,
 	"test_status" text,
+	"project" text,
 	"name" text NOT NULL,
 	"content_type" text,
 	"s3_key" text NOT NULL,
@@ -30,6 +31,9 @@ CREATE TABLE "runs" (
 	"id" text PRIMARY KEY NOT NULL,
 	"tenant_id" text NOT NULL,
 	"run_name" text NOT NULL,
+	"raw_test_run_name" text,
+	"executor_name" text,
+	"executor_email" text,
 	"project_name" text NOT NULL,
 	"started_at" timestamp with time zone NOT NULL,
 	"ended_at" timestamp with time zone NOT NULL,
@@ -37,6 +41,7 @@ CREATE TABLE "runs" (
 	"run_sequential_duration_ms" integer,
 	"run_total" integer NOT NULL,
 	"run_passed" integer NOT NULL,
+	"run_flaky" integer DEFAULT 0 NOT NULL,
 	"run_failed" integer NOT NULL,
 	"run_skipped" integer NOT NULL,
 	"run_timed_out" integer DEFAULT 0 NOT NULL,
@@ -52,6 +57,8 @@ CREATE TABLE "runs" (
 	"git_branch" text,
 	"git_commit" text,
 	"git_commit_full" text,
+	"playwright_version" text,
+	"os_name" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -86,6 +93,7 @@ CREATE TABLE "test_details" (
 	"test_id" text PRIMARY KEY NOT NULL,
 	"error_stack" text,
 	"steps_json" jsonb,
+	"failed_attempts_json" jsonb,
 	"stdout_json" jsonb,
 	"stderr_json" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL

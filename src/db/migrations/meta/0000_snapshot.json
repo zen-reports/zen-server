@@ -1,5 +1,5 @@
 {
-  "id": "833e8727-a48c-45ca-bee9-f1f0dc945f7e",
+  "id": "26857287-a2f7-421a-a511-244a1fc715a9",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -90,8 +90,12 @@
           "name": "api_keys_tenant_id_tenants_id_fk",
           "tableFrom": "api_keys",
           "tableTo": "tenants",
-          "columnsFrom": ["tenant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -101,7 +105,9 @@
         "api_keys_key_hash_unique": {
           "name": "api_keys_key_hash_unique",
           "nullsNotDistinct": false,
-          "columns": ["key_hash"]
+          "columns": [
+            "key_hash"
+          ]
         }
       },
       "policies": {},
@@ -150,6 +156,12 @@
         },
         "test_status": {
           "name": "test_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "project": {
+          "name": "project",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -235,8 +247,12 @@
           "name": "attachments_run_id_runs_id_fk",
           "tableFrom": "attachments",
           "tableTo": "runs",
-          "columnsFrom": ["run_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -244,8 +260,12 @@
           "name": "attachments_tenant_id_tenants_id_fk",
           "tableFrom": "attachments",
           "tableTo": "tenants",
-          "columnsFrom": ["tenant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -253,8 +273,12 @@
           "name": "attachments_test_id_test_cases_id_fk",
           "tableFrom": "attachments",
           "tableTo": "test_cases",
-          "columnsFrom": ["test_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "test_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -286,6 +310,24 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "raw_test_run_name": {
+          "name": "raw_test_run_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "executor_name": {
+          "name": "executor_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "executor_email": {
+          "name": "executor_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "project_name": {
           "name": "project_name",
@@ -328,6 +370,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "run_flaky": {
+          "name": "run_flaky",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "run_failed": {
           "name": "run_failed",
@@ -427,6 +476,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "playwright_version": {
+          "name": "playwright_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "os_name": {
+          "name": "os_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -484,8 +545,12 @@
           "name": "runs_tenant_id_tenants_id_fk",
           "tableFrom": "runs",
           "tableTo": "tenants",
-          "columnsFrom": ["tenant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -710,8 +775,12 @@
           "name": "test_cases_run_id_runs_id_fk",
           "tableFrom": "test_cases",
           "tableTo": "runs",
-          "columnsFrom": ["run_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -719,8 +788,12 @@
           "name": "test_cases_tenant_id_tenants_id_fk",
           "tableFrom": "test_cases",
           "tableTo": "tenants",
-          "columnsFrom": ["tenant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -753,6 +826,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "failed_attempts_json": {
+          "name": "failed_attempts_json",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "stdout_json": {
           "name": "stdout_json",
           "type": "jsonb",
@@ -779,8 +858,12 @@
           "name": "test_details_test_id_test_cases_id_fk",
           "tableFrom": "test_details",
           "tableTo": "test_cases",
-          "columnsFrom": ["test_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "test_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

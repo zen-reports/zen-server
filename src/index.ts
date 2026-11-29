@@ -4,6 +4,7 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { ensureDefaultTenant, authMiddleware } from './services/auth.js';
 import { runsRouter } from './routes/runs.js';
+import { historyRouter } from './routes/history.js';
 import { storage } from './services/storage.js';
 import type { Env } from './types.js';
 
@@ -20,6 +21,7 @@ app.get('/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOStri
 const api = new Hono<Env>();
 api.use('*', authMiddleware);
 api.route('/runs', runsRouter);
+api.route('/history', historyRouter);
 
 app.route('/api/v1', api);
 

@@ -157,6 +157,7 @@ See the full API specification in [docs/api.md](docs/api.md):
 - `GET /health`: Health status endpoint.
 - `POST /api/v1/runs`: Ingest completed test run metadata and test cases.
 - `GET /api/v1/runs`: Paginated run listing for the authenticated tenant.
+- `GET /api/v1/history?windowSize=50`: Aggregated `HistoryData` payload (runs with project durations and step categories, plus flaky, regressions, slowest, and files).
 - `GET /api/v1/runs/:runId`: Fetch run summary and lightweight test cases.
 - `GET /api/v1/runs/:runId/tests/:testId`: Lazy-load execution details and presigned attachment URLs for a single test.
 - `POST /api/v1/runs/:runId/attachments/presign`: Request presigned upload URL for direct attachment upload.

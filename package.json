@@ -7,7 +7,7 @@
   "types": "dist/src/index.d.ts",
   "license": "FSL-1.1-MIT",
   "engines": {
-    "node": "^22.5.0 || ^24.0.0 || ^26.0.0"
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0"
   },
   "author": {
     "name": "Arpan Patelia",
@@ -31,39 +31,37 @@
   "lint-staged": {
     "*.{js,mjs,cjs,ts,json,md}": [
       "eslint --fix --max-warnings=0 --no-warn-ignored",
-      "prettier --write"
-    ],
-    "*.{css,yml,yaml,html}": [
+      "cspell lint --no-must-find-files",
       "prettier --write"
     ]
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1169.0",
-    "@aws-sdk/s3-request-presigner": "^3.1169.0",
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/s3-request-presigner": "^3.1186.0",
     "@azure/storage-blob": "^12.34.0",
     "@google-cloud/storage": "^9.0.0",
-    "@hono/node-server": "^2.1.8",
+    "@hono/node-server": "^2.1.11",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.18",
-    "postgres": "^4.1.1"
+    "hono": "^5.0.0",
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
-    "@cspell/eslint-plugin": "^10.5.1",
+    "@cspell/eslint-plugin": "^10.7.0",
     "@eslint/js": "^10.0.1",
-    "@eslint/json": "^2.1.1",
-    "@eslint/markdown": "^8.0.3",
-    "@types/node": "^26.6.6",
-    "cspell": "^10.5.1",
+    "@eslint/json": "^2.1.2",
+    "@eslint/markdown": "^9.0.0",
+    "@types/node": "^26.6.11",
+    "cspell": "^10.7.0",
     "drizzle-kit": "^0.31.11",
-    "eslint": "^10.15.0",
-    "eslint-config-prettier": "^10.1.8",
-    "globals": "^17.14.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.1",
-    "prettier": "^3.10.1",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.75.0"
   }
 }

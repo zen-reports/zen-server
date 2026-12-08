@@ -1,10 +1,10 @@
 # `@zen-reports/zen-server` — Backend SaaS Ingestion & Reporting Service
 
 > Standalone Repository: [`zen-reports/zen-server`](https://github.com/zen-reports/zen-server) · License: **FSL-1.1-MIT** · Stack: Hono + Drizzle + Node
-> Consumed by: `zen-reporter-playwright` (remote mode), `zen-ui` (remote mode)
+> Consumed by: `zen-reporter-playwright` (remote mode), `zen-reporter-vitest` (remote mode), `zen-ui` (remote mode)
 
 > **Restrictive License Notice (FSL-1.1-MIT)**:
-> Unlike the core Zen Reporter packages (`@zen-reports/zen-core`, `@zen-reports/zen-cli`, `@zen-reports/zen-ui`, and `@zen-reports/zen-reporter-playwright`), which are licensed under the permissive **MIT License**, `@zen-reports/zen-server` is licensed under the **Functional Source License, Version 1.1, MIT Future License ([FSL-1.1-MIT](https://github.com/zen-reports/zen-server/blob/main/LICENSE))**.
+> Unlike the core Zen Reporter packages (`@zen-reports/zen-core`, `@zen-reports/zen-cli`, `@zen-reports/zen-ui`, `@zen-reports/zen-reporter-playwright`, and `@zen-reports/zen-reporter-vitest`), which are licensed under the permissive **MIT License**, `@zen-reports/zen-server` is licensed under the **Functional Source License, Version 1.1, MIT Future License ([FSL-1.1-MIT](LICENSE))**.
 >
 > Under this license:
 >
@@ -33,7 +33,7 @@ pipelines and hosted team dashboards.
 ```mermaid
 flowchart LR
     subgraph Clients["Clients"]
-        A["Playwright Runner (RemoteHistoryStore)"]
+        A["Test Runner (RemoteHistoryStore)"]
         B["Browser Dashboard (zen-ui)"]
     end
 
@@ -70,6 +70,7 @@ zen-server/
 │   ├── index.ts               # Hono app bootstrap, middleware & route mounting
 │   ├── types.ts               # Route/service type definitions
 │   ├── routes/
+│   │   ├── history.ts         # Aggregated /api/v1/history endpoint
 │   │   └── runs.ts            # Ingestion, run listing, lazy test details & presign endpoints
 │   ├── services/
 │   │   ├── auth.ts            # Multi-tenant API key auth (SHA-256 hashing)
@@ -195,9 +196,9 @@ Public health status check. Does not require authentication.
 
 #### `POST /api/v1/runs`
 
-Ingests a completed test execution run, test cases, and attachment records.
+Ingests a completed test execution run, test cases, and attachment records. Re-ingesting an existing `runId` owned by the same tenant updates the run record and replaces its attachment rows idempotently; attempting to ingest a `runId` owned by another tenant returns `409 Conflict`.
 
-> **Note**: Test case IDs are structured as `${runId}::${project || 'default'}::${file}::${title}`. Attachments include the `project` identifier alongside `file` and `title` to uniquely link to multi-browser/multi-project Playwright runs without collision.
+> **Note**: Test case IDs are structured as `${runId}::${project || 'default'}::${file}::${title}`. Attachments include the `project` identifier alongside `file` and `title` to uniquely link to multi-browser/multi-project test runs without collision.
 
 **Headers**:
 
@@ -228,6 +229,9 @@ Ingests a completed test execution run, test cases, and attachment records.
   "gitBranch": "main",
   "gitCommit": "a1b2c3d",
   "gitCommitFull": "a1b2c3d4e5f678901234567890abcdef12345678",
+  "runner": "playwright",
+  "runnerVersion": "1.65.0",
+  "osName": "Linux",
   "testCases": [
     {
       "id": "2026-11-04T17-00-00__unit-tests::chromium::auth.spec.ts::user can log in",
@@ -265,9 +269,15 @@ Ingests a completed test execution run, test cases, and attachment records.
 ```json
 {
   "success": true,
-  "runId": "2026-11-04T17-00-00__unit-tests"
+  "runId": "2026-11-04T17-00-00__unit-tests",
+  "runName": "Unit Tests Run #1"
 }
 ```
+
+**Error Responses**:
+
+- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `startedAt`, `endedAt`), invalid timestamps, or non-array `testCases`/`attachments`.
+- `409 Conflict`: `runId` already exists for a different tenant.
 
 ---
 
@@ -298,7 +308,9 @@ Returns a paginated list of test runs belonging to the tenant.
       "runFailed": 1,
       "runSkipped": 0,
       "gitBranch": "main",
-      "gitCommit": "a1b2c3d"
+      "gitCommit": "a1b2c3d",
+      "runner": "playwright",
+      "runnerVersion": "1.65.0"
     }
   ],
   "pagination": {
@@ -331,6 +343,50 @@ Retrieves run summary metrics, lightweight test cases, and attachment records fo
     }
   ],
   "attachments": [ ... ]
+}
+```
+
+---
+
+#### `GET /api/v1/history`
+
+Returns an aggregated `HistoryData` payload for the authenticated tenant, including recent runs (ordered oldest-first) with `runner`, `runner_version`, `project_durations`, and `step_categories`, plus `flaky`, `regressions`, `slowest`, and `files` summaries.
+
+**Query Parameters**:
+
+- `windowSize` (number, default: `50`, max: `200`)
+
+**Response (`200 OK`)**:
+
+```json
+{
+  "schemaVersion": 1,
+  "windowSize": 50,
+  "runs": [
+    {
+      "run_id": "2026-11-04T17-00-00__unit-tests",
+      "run_name": "Unit Tests Run #1",
+      "started_at": "2026-11-04T17:00:00.000Z",
+      "ended_at": "2026-11-04T17:01:30.000Z",
+      "run_duration_ms": 90000,
+      "run_files": 12,
+      "run_total": 10,
+      "run_passed": 9,
+      "run_flaky": 0,
+      "run_failed": 1,
+      "run_skipped": 0,
+      "run_timed_out": 0,
+      "run_interrupted": 0,
+      "pass_rate": 90,
+      "runner": "playwright",
+      "runner_version": "1.65.0",
+      "os_name": "Linux"
+    }
+  ],
+  "flaky": [],
+  "regressions": [],
+  "slowest": [],
+  "files": []
 }
 ```
 

@@ -1,14 +1,14 @@
+import { relations } from 'drizzle-orm';
 import {
-  pgTable,
-  text,
-  timestamp,
-  integer,
   boolean,
   index,
-  serial,
+  integer,
   jsonb,
+  pgTable,
+  serial,
+  text,
+  timestamp,
 } from 'drizzle-orm/pg-core';
-import { relations } from 'drizzle-orm';
 
 /**
  * Multi-tenant organizations or teams.
@@ -79,7 +79,8 @@ export const runs = pgTable(
     gitBranch: text('git_branch'),
     gitCommit: text('git_commit'),
     gitCommitFull: text('git_commit_full'),
-    playwrightVersion: text('playwright_version'),
+    runnerVersion: text('runner_version'),
+    runner: text('runner'),
     osName: text('os_name'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -120,6 +121,7 @@ export const testCases = pgTable(
   },
   (table) => [
     index('idx_test_cases_run').on(table.runId),
+    index('idx_test_cases_tenant_run').on(table.tenantId, table.runId),
     index('idx_test_cases_tenant_file').on(table.tenantId, table.file),
     index('idx_test_cases_status').on(table.runId, table.status),
   ]

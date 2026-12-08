@@ -13,6 +13,7 @@
     "Arpan",
     "arpanp",
     "drizzle",
+    "hashtext",
     "Hono",
     "jsonb",
     "migrator",
@@ -20,8 +21,10 @@
     "postgres",
     "presign",
     "presigned",
+    "timestamptz",
     "ulik",
     "vivisector",
+    "xact",
     "zenreports"
   ]
 }

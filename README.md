@@ -11,7 +11,7 @@ Backend ingestion and asset management service for [Zen Reports](https://github.
 > - **Competing Use Restriction**: You may **not** make the Software available to others in any commercial product or service that competes with, substitutes for, or offers substantially similar functionality as `@zen-reports/zen-server`.
 > - **Change Date**: Two years after each release date, that version converts automatically to the standard MIT License.
 >
-> Note: The core test reporter and viewer packages ([`@zen-reports/zen-reporter-playwright`](https://github.com/zen-reports/zen-reports), `@zen-reports/zen-cli`, `@zen-reports/zen-core`, `@zen-reports/zen-ui`) are licensed under the permissive MIT License. `zen-server` is an optional, standalone ingestion service. Zen Reports functions completely standalone with embedded SQLite (`history.db`) without requiring `zen-server`.
+> Note: The core test reporter and viewer packages ([`@zen-reports/zen-reporter-playwright`](https://github.com/zen-reports/zen-reports), `@zen-reports/zen-reporter-vitest`, `@zen-reports/zen-cli`, `@zen-reports/zen-core`, `@zen-reports/zen-ui`) are licensed under the permissive MIT License. `zen-server` is an optional, standalone ingestion service. Zen Reports functions completely standalone with embedded SQLite (`history.db`) without requiring `zen-server`.
 
 ---
 
@@ -21,7 +21,7 @@ The Zen Reports backend server provides multi-tenant ingestion, reporting, and a
 
 - **High-Performance Ingestion**: Streaming ingestion API built with [Hono](https://hono.dev/) on Node.js.
 - **Relational Run History**: Powered by PostgreSQL and [Drizzle ORM](https://orm.drizzle.team/).
-- **Multi-Cloud Direct Binary Uploads**: Presigned PUT and SAS upload URLs allow Playwright test runners to upload traces, videos, and screenshots directly to **AWS S3** (or S3-compatible: MinIO, Cloudflare R2), **Google Cloud Storage (GCS)**, or **Microsoft Azure Blob Storage** without routing large payloads through the API server.
+- **Multi-Cloud Direct Binary Uploads**: Presigned PUT and SAS upload URLs allow test runners (Playwright, Vitest) to upload traces, videos, and screenshots directly to **AWS S3** (or S3-compatible: MinIO, Cloudflare R2), **Google Cloud Storage (GCS)**, or **Microsoft Azure Blob Storage** without routing large payloads through the API server.
 - **Multi-Tenant Security**: Tenant isolation enforced by hashed SHA-256 API keys.
 - **Lazy Loading**: Enables the Zen Reports UI dashboard to lazily fetch heavy per-test details (step trees, console stdout/stderr, stack traces, and presigned asset URLs) on demand.
 
@@ -32,7 +32,7 @@ The Zen Reports backend server provides multi-tenant ingestion, reporting, and a
 ```mermaid
 flowchart LR
     subgraph Clients["Clients"]
-        A["Playwright Runner (RemoteHistoryStore)"]
+        A["Test Runner (RemoteHistoryStore)"]
         B["Browser Dashboard (zen-ui)"]
     end
 
@@ -124,7 +124,9 @@ Upon initial startup in development mode, the server automatically bootstraps a 
 
 ---
 
-## Connecting Playwright (`playwright.config.ts`)
+## Connecting Test Runners
+
+### Playwright (`playwright.config.ts`)
 
 In your Playwright test repository configured with `@zen-reports/zen-reporter-playwright`:
 
@@ -145,6 +147,30 @@ export default defineConfig({
       },
     ],
   ],
+});
+```
+
+### Vitest (`vitest.config.ts`)
+
+In your Vitest repository configured with `@zen-reports/zen-reporter-vitest`:
+
+```ts
+import { defineConfig } from 'vitest/config';
+import { ZenVitestReporter } from '@zen-reports/zen-reporter-vitest';
+
+export default defineConfig({
+  test: {
+    reporters: [
+      new ZenVitestReporter({
+        history: {
+          mode: 'remote',
+          serverUrl: process.env.ZEN_SERVER_URL || 'http://localhost:3000',
+          apiKey: process.env.ZEN_REPORTER_API_KEY || 'zr_live_dev_api_key_12345',
+          projectId: 'my-unit-project',
+        },
+      }),
+    ],
+  },
 });
 ```
 

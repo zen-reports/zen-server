@@ -1,12 +1,12 @@
-import path from 'node:path';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { desc, eq, and, sql } from 'drizzle-orm';
+import path from 'node:path';
 import { db } from '../db/index.js';
-import { runs, testCases, testDetails, attachments } from '../db/schema.js';
+import { attachments, runs, testCases, testDetails } from '../db/schema.js';
 import {
-  getPresignedUploadUrl,
-  getPresignedDownloadUrl,
   BUCKET_NAME,
+  getPresignedDownloadUrl,
+  getPresignedUploadUrl,
 } from '../services/storage.js';
 import type { Env } from '../types.js';
 
@@ -26,43 +26,168 @@ function jsonIfPresent<T>(value: T | null | undefined): T | null {
 }
 
 /**
+ * Parses a positive integer query parameter with optional upper bound.
+ *
+ * @param raw - Raw query string value.
+ * @param fallback - Default value when missing or invalid.
+ * @param max - Optional inclusive upper bound.
+ * @returns Normalized positive integer.
+ */
+function parsePositiveInt(raw: string | undefined, fallback: number, max?: number): number {
+  const parsed = Number.parseInt(raw || '', 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return fallback;
+  }
+  return max !== undefined ? Math.min(parsed, max) : parsed;
+}
+
+/**
+ * Parses a JSON request body and ensures it is a plain JSON object.
+ *
+ * @param c - Hono request context.
+ * @returns Parsed object, or null when the body is invalid JSON or not an object.
+ */
+async function readJsonObject(c: {
+  req: { json: () => Promise<unknown> };
+}): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed = await c.req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves `{N}` sequence placeholders in `rawTestRunName` using recent tenant runs.
+ * Acquires a transaction-scoped advisory lock per tenant to avoid duplicate numbers
+ * under concurrent uploads.
+ *
+ * @param tx - Active Drizzle transaction or database handle.
+ * @param tenantId - Authenticated tenant ID.
+ * @param runName - Fallback run name provided by the client.
+ * @param rawTestRunName - Optional unexpanded template containing `{N}`.
+ * @returns Resolved run name.
+ */
+async function resolveRunName(
+  tx: Pick<typeof db, 'select' | 'execute'>,
+  tenantId: string,
+  runName: string,
+  rawTestRunName: unknown
+): Promise<string> {
+  if (typeof rawTestRunName !== 'string' || !rawTestRunName.includes('{N}')) {
+    return runName;
+  }
+
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId}))`);
+
+  const recentRuns = await tx
+    .select({ runName: runs.runName })
+    .from(runs)
+    .where(eq(runs.tenantId, tenantId))
+    .orderBy(desc(runs.startedAt))
+    .limit(100);
+
+  let maxNumberFound = 0;
+  for (const item of recentRuns) {
+    if (!item.runName) continue;
+    const match = item.runName.match(/#(\d+)\b/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (!Number.isNaN(num) && num > maxNumberFound) {
+        maxNumberFound = num;
+      }
+    }
+  }
+  const nextN = maxNumberFound > 0 ? maxNumberFound + 1 : recentRuns.length + 1;
+  return rawTestRunName.replaceAll('{N}', String(nextN));
+}
+
+/**
  * GET /api/v1/runs - Paginated list of runs for the tenant
  */
 runsRouter.get('/', async (c) => {
-  const tenantId = c.get('tenantId') as string;
-  const page = parseInt(c.req.query('page') || '1', 10);
-  const limit = Math.min(parseInt(c.req.query('limit') || '20', 10), 100);
+  const tenantId = c.get('tenantId');
+  const page = parsePositiveInt(c.req.query('page'), 1);
+  const limit = parsePositiveInt(c.req.query('limit'), 20, 100);
   const offset = (page - 1) * limit;
 
-  const tenantRuns = await db.query.runs.findMany({
-    where: eq(runs.tenantId, tenantId),
-    orderBy: [desc(runs.startedAt)],
-    limit,
-    offset,
-  });
+  const [tenantRuns, [countResult]] = await Promise.all([
+    db.query.runs.findMany({
+      where: eq(runs.tenantId, tenantId),
+      orderBy: [desc(runs.startedAt)],
+      limit,
+      offset,
+    }),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(runs)
+      .where(eq(runs.tenantId, tenantId)),
+  ]);
 
-  const [countResult] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(runs)
-    .where(eq(runs.tenantId, tenantId));
+  const total = countResult?.count ?? 0;
 
   return c.json({
     data: tenantRuns,
     pagination: {
       page,
       limit,
-      total: countResult?.count ?? 0,
-      totalPages: Math.ceil((countResult?.count ?? 0) / limit),
+      total,
+      totalPages: Math.ceil(total / limit),
     },
   });
 });
+
+interface IncomingTestCase {
+  id?: string;
+  file: string;
+  suite?: string | null;
+  title: string;
+  project?: string | null;
+  status: string;
+  durationMs?: number;
+  attempts?: number;
+  failedAttempts?: number;
+  passedOnRetry?: number;
+  errorMessage?: string | null;
+  errorLine?: number | null;
+  errorFile?: string | null;
+  tags?: string[];
+  errorStack?: string | null;
+  stepsJson?: unknown;
+  failedAttemptsJson?: unknown;
+  stdoutJson?: unknown;
+  stderrJson?: unknown;
+}
+
+interface IncomingAttachment {
+  testId?: string;
+  file?: string;
+  title?: string;
+  project?: string;
+  status?: string;
+  name: string;
+  contentType?: string;
+  s3Key?: string;
+  storageKey?: string;
+  s3Url?: string;
+  storageUrl?: string;
+  bodyText?: string;
+  sizeBytes?: number;
+}
 
 /**
  * POST /api/v1/runs - Ingest a completed test run
  */
 runsRouter.post('/', async (c) => {
-  const tenantId = c.get('tenantId') as string;
-  const body = await c.req.json();
+  const tenantId = c.get('tenantId');
+  const rawBody = await readJsonObject(c);
+  if (!rawBody) {
+    return c.json({ error: 'Request body must be a valid JSON object' }, 400);
+  }
 
   const {
     runId,
@@ -93,115 +218,101 @@ runsRouter.post('/', async (c) => {
     gitBranch,
     gitCommit,
     gitCommitFull,
-    playwrightVersion,
+    runnerVersion,
+    runner,
     osName,
-    testCases: incomingTestCases = [],
-    attachments: incomingAttachments = [],
-  } = body;
+    testCases: rawTestCases = [],
+    attachments: rawAttachments = [],
+  } = rawBody;
 
-  if (!runId || !runName || !startedAt || !endedAt) {
+  if (
+    typeof runId !== 'string' ||
+    !runId ||
+    typeof runName !== 'string' ||
+    !runName ||
+    typeof startedAt !== 'string' ||
+    !startedAt ||
+    typeof endedAt !== 'string' ||
+    !endedAt
+  ) {
     return c.json(
       { error: 'Missing required run fields (runId, runName, startedAt, endedAt)' },
       400
     );
   }
 
+  if (!Array.isArray(rawTestCases) || !Array.isArray(rawAttachments)) {
+    return c.json({ error: 'testCases and attachments must be arrays' }, 400);
+  }
+
+  const incomingTestCases = rawTestCases as IncomingTestCase[];
+  const incomingAttachments = rawAttachments as IncomingAttachment[];
+
+  const startedAtDate = new Date(startedAt);
+  const endedAtDate = new Date(endedAt);
+  if (Number.isNaN(startedAtDate.getTime()) || Number.isNaN(endedAtDate.getTime())) {
+    return c.json({ error: 'Invalid startedAt or endedAt timestamp' }, 400);
+  }
+
   // Atomic transaction for run ingestion and related test case / details records
   let resolvedRunName = runName;
+  let tenantConflict = false;
+
   await db.transaction(async (tx) => {
-    if (typeof rawTestRunName === 'string' && rawTestRunName.includes('{N}')) {
-      const recentRuns = await tx
-        .select({ runName: runs.runName })
-        .from(runs)
-        .where(eq(runs.tenantId, tenantId))
-        .orderBy(desc(runs.startedAt))
-        .limit(100);
+    resolvedRunName = await resolveRunName(tx, tenantId, runName, rawTestRunName);
 
-      let maxNumberFound = 0;
-      for (const item of recentRuns) {
-        if (!item.runName) continue;
-        const match = item.runName.match(/#(\d+)\b/);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          if (!Number.isNaN(num) && num > maxNumberFound) {
-            maxNumberFound = num;
-          }
-        }
-      }
-      const nextN = maxNumberFound > 0 ? maxNumberFound + 1 : recentRuns.length + 1;
-      resolvedRunName = rawTestRunName.replaceAll('{N}', String(nextN));
-    }
+    const runValues = {
+      runName: resolvedRunName,
+      rawTestRunName: typeof rawTestRunName === 'string' && rawTestRunName ? rawTestRunName : null,
+      executorName: typeof executorName === 'string' && executorName ? executorName : null,
+      executorEmail: typeof executorEmail === 'string' && executorEmail ? executorEmail : null,
+      projectName: typeof projectName === 'string' && projectName ? projectName : 'Default',
+      startedAt: startedAtDate,
+      endedAt: endedAtDate,
+      runDurationMs: Number(runDurationMs) || 0,
+      runSequentialDurationMs: runSequentialDurationMs ? Number(runSequentialDurationMs) : null,
+      runTotal: Number(runTotal) || 0,
+      runPassed: Number(runPassed) || 0,
+      runFlaky: Number(runFlaky) || 0,
+      runFailed: Number(runFailed) || 0,
+      runSkipped: Number(runSkipped) || 0,
+      runTimedOut: Number(runTimedOut) || 0,
+      runInterrupted: Number(runInterrupted) || 0,
+      runWorkers: runWorkers ? Number(runWorkers) : null,
+      runProjects: runProjects ? Number(runProjects) : null,
+      stepAssertions: Number(stepAssertions) || 0,
+      stepActions: Number(stepActions) || 0,
+      stepNetwork: Number(stepNetwork) || 0,
+      stepHooks: Number(stepHooks) || 0,
+      stepWaits: Number(stepWaits) || 0,
+      stepOthers: Number(stepOthers) || 0,
+      gitBranch: typeof gitBranch === 'string' && gitBranch ? gitBranch : null,
+      gitCommit: typeof gitCommit === 'string' && gitCommit ? gitCommit : null,
+      gitCommitFull: typeof gitCommitFull === 'string' && gitCommitFull ? gitCommitFull : null,
+      runnerVersion: typeof runnerVersion === 'string' && runnerVersion ? runnerVersion : null,
+      runner: typeof runner === 'string' && runner ? runner : null,
+      osName: typeof osName === 'string' && osName ? osName : null,
+    };
 
-    // Insert or update run
-    await tx
+    // Insert or update run only when owned by the same tenant
+    const savedRun = await tx
       .insert(runs)
       .values({
         id: runId,
         tenantId,
-        runName: resolvedRunName,
-        rawTestRunName: rawTestRunName || null,
-        executorName: executorName || null,
-        executorEmail: executorEmail || null,
-        projectName: projectName || 'Default',
-        startedAt: new Date(startedAt),
-        endedAt: new Date(endedAt),
-        runDurationMs: Number(runDurationMs) || 0,
-        runSequentialDurationMs: runSequentialDurationMs ? Number(runSequentialDurationMs) : null,
-        runTotal: Number(runTotal) || 0,
-        runPassed: Number(runPassed) || 0,
-        runFlaky: Number(runFlaky) || 0,
-        runFailed: Number(runFailed) || 0,
-        runSkipped: Number(runSkipped) || 0,
-        runTimedOut: Number(runTimedOut) || 0,
-        runInterrupted: Number(runInterrupted) || 0,
-        runWorkers: runWorkers ? Number(runWorkers) : null,
-        runProjects: runProjects ? Number(runProjects) : null,
-        stepAssertions: Number(stepAssertions) || 0,
-        stepActions: Number(stepActions) || 0,
-        stepNetwork: Number(stepNetwork) || 0,
-        stepHooks: Number(stepHooks) || 0,
-        stepWaits: Number(stepWaits) || 0,
-        stepOthers: Number(stepOthers) || 0,
-        gitBranch,
-        gitCommit,
-        gitCommitFull,
-        playwrightVersion: playwrightVersion || null,
-        osName: osName || null,
+        ...runValues,
       })
       .onConflictDoUpdate({
         target: runs.id,
-        set: {
-          runName: resolvedRunName,
-          rawTestRunName: rawTestRunName || null,
-          executorName: executorName || null,
-          executorEmail: executorEmail || null,
-          projectName: projectName || 'Default',
-          startedAt: new Date(startedAt),
-          endedAt: new Date(endedAt),
-          runDurationMs: Number(runDurationMs) || 0,
-          runSequentialDurationMs: runSequentialDurationMs ? Number(runSequentialDurationMs) : null,
-          runTotal: Number(runTotal) || 0,
-          runPassed: Number(runPassed) || 0,
-          runFlaky: Number(runFlaky) || 0,
-          runFailed: Number(runFailed) || 0,
-          runSkipped: Number(runSkipped) || 0,
-          runTimedOut: Number(runTimedOut) || 0,
-          runInterrupted: Number(runInterrupted) || 0,
-          runWorkers: runWorkers ? Number(runWorkers) : null,
-          runProjects: runProjects ? Number(runProjects) : null,
-          stepAssertions: Number(stepAssertions) || 0,
-          stepActions: Number(stepActions) || 0,
-          stepNetwork: Number(stepNetwork) || 0,
-          stepHooks: Number(stepHooks) || 0,
-          stepWaits: Number(stepWaits) || 0,
-          stepOthers: Number(stepOthers) || 0,
-          gitBranch,
-          gitCommit,
-          gitCommitFull,
-          playwrightVersion: playwrightVersion || null,
-          osName: osName || null,
-        },
-      });
+        set: runValues,
+        setWhere: eq(runs.tenantId, tenantId),
+      })
+      .returning({ id: runs.id });
+
+    if (savedRun.length === 0) {
+      tenantConflict = true;
+      return;
+    }
 
     // Batch insert lightweight test cases
     const testCaseRows = [];
@@ -228,7 +339,7 @@ runsRouter.post('/', async (c) => {
         tags: tc.tags || [],
       });
 
-      const errorStack = jsonIfPresent(tc.errorStack);
+      const errorStack = typeof tc.errorStack === 'string' && tc.errorStack ? tc.errorStack : null;
       const stepsJson = jsonIfPresent(tc.stepsJson);
       const failedAttemptsJson = jsonIfPresent(tc.failedAttemptsJson);
       const stdoutJson = jsonIfPresent(tc.stdoutJson);
@@ -246,8 +357,8 @@ runsRouter.post('/', async (c) => {
       }
     }
 
-    // Chunked batch insertion (100 per batch)
-    const BATCH_SIZE = 100;
+    // Chunked batch insertion (500 per batch stays well below PG's 65,535 bind parameter limit)
+    const BATCH_SIZE = 500;
     for (let i = 0; i < testCaseRows.length; i += BATCH_SIZE) {
       const chunk = testCaseRows.slice(i, i + BATCH_SIZE);
       await tx.insert(testCases).values(chunk).onConflictDoNothing();
@@ -258,24 +369,14 @@ runsRouter.post('/', async (c) => {
       await tx.insert(testDetails).values(chunk).onConflictDoNothing();
     }
 
+    // Replace any prior attachments for this run so re-ingestion is idempotent
+    await tx
+      .delete(attachments)
+      .where(and(eq(attachments.runId, runId), eq(attachments.tenantId, tenantId)));
+
     // Batch insert attachments metadata
     if (incomingAttachments.length > 0) {
-      interface IncomingAttachment {
-        testId?: string;
-        file?: string;
-        title?: string;
-        project?: string;
-        status?: string;
-        name: string;
-        contentType?: string;
-        s3Key?: string;
-        storageKey?: string;
-        s3Url?: string;
-        storageUrl?: string;
-        bodyText?: string;
-        sizeBytes?: number;
-      }
-      const attachmentRows = (incomingAttachments as IncomingAttachment[]).map((att) => {
+      const attachmentRows = incomingAttachments.map((att) => {
         const testId =
           att.testId ||
           (att.file && att.title
@@ -307,6 +408,10 @@ runsRouter.post('/', async (c) => {
     }
   });
 
+  if (tenantConflict) {
+    return c.json({ error: 'Run ID already exists for another tenant' }, 409);
+  }
+
   return c.json({ success: true, runId, runName: resolvedRunName }, 201);
 });
 
@@ -314,7 +419,7 @@ runsRouter.post('/', async (c) => {
  * GET /api/v1/runs/:runId - Fetch run summary, test cases overview, and attachments
  */
 runsRouter.get('/:runId', async (c) => {
-  const tenantId = c.get('tenantId') as string;
+  const tenantId = c.get('tenantId');
   const runId = c.req.param('runId');
 
   const run = await db.query.runs.findFirst({
@@ -325,13 +430,14 @@ runsRouter.get('/:runId', async (c) => {
     return c.json({ error: 'Run not found' }, 404);
   }
 
-  const runTestCases = await db.query.testCases.findMany({
-    where: eq(testCases.runId, runId),
-  });
-
-  const runAttachments = await db.query.attachments.findMany({
-    where: eq(attachments.runId, runId),
-  });
+  const [runTestCases, runAttachments] = await Promise.all([
+    db.query.testCases.findMany({
+      where: and(eq(testCases.runId, runId), eq(testCases.tenantId, tenantId)),
+    }),
+    db.query.attachments.findMany({
+      where: and(eq(attachments.runId, runId), eq(attachments.tenantId, tenantId)),
+    }),
+  ]);
 
   return c.json({
     run,
@@ -344,7 +450,7 @@ runsRouter.get('/:runId', async (c) => {
  * GET /api/v1/runs/:runId/tests/:testId - Lazy load detailed execution traces, steps, and logs
  */
 runsRouter.get('/:runId/tests/:testId', async (c) => {
-  const tenantId = c.get('tenantId') as string;
+  const tenantId = c.get('tenantId');
   const runId = c.req.param('runId');
   const testId = c.req.param('testId');
 
@@ -360,13 +466,18 @@ runsRouter.get('/:runId/tests/:testId', async (c) => {
     return c.json({ error: 'Test case not found' }, 404);
   }
 
-  const details = await db.query.testDetails.findFirst({
-    where: eq(testDetails.testId, testId),
-  });
-
-  const testAttachmentsList = await db.query.attachments.findMany({
-    where: and(eq(attachments.runId, runId), eq(attachments.testId, testId)),
-  });
+  const [details, testAttachmentsList] = await Promise.all([
+    db.query.testDetails.findFirst({
+      where: eq(testDetails.testId, testId),
+    }),
+    db.query.attachments.findMany({
+      where: and(
+        eq(attachments.runId, runId),
+        eq(attachments.testId, testId),
+        eq(attachments.tenantId, tenantId)
+      ),
+    }),
+  ]);
 
   // Attach signed download URLs for non-inline attachments
   const attachmentsWithUrls = await Promise.all(
@@ -397,17 +508,26 @@ runsRouter.get('/:runId/tests/:testId', async (c) => {
  * POST /api/v1/runs/:runId/attachments/presign - Request presigned upload URL for binary attachment
  */
 runsRouter.post('/:runId/attachments/presign', async (c) => {
-  const tenantId = c.get('tenantId') as string;
+  const tenantId = c.get('tenantId');
   const runId = c.req.param('runId');
-  const { fileName, contentType } = await c.req.json();
+  const rawBody = await readJsonObject(c);
+  if (!rawBody) {
+    return c.json({ error: 'Request body must be a valid JSON object' }, 400);
+  }
+  const { fileName, contentType } = rawBody;
 
-  if (!fileName || !contentType) {
+  if (
+    typeof fileName !== 'string' ||
+    !fileName ||
+    typeof contentType !== 'string' ||
+    !contentType
+  ) {
     return c.json({ error: 'fileName and contentType are required' }, 400);
   }
 
   // Security: prevent path traversal attacks by stripping directories from fileName
   const sanitizedFileName = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const safeContentType = String(contentType).slice(0, 100);
+  const safeContentType = contentType.slice(0, 100);
 
   const s3Key = `${tenantId}/${runId}/${Date.now()}-${sanitizedFileName}`;
   const { uploadUrl, headers } = await getPresignedUploadUrl(s3Key, safeContentType);

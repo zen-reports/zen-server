@@ -3,8 +3,8 @@
   "version": "1.0.0-dev",
   "type": "module",
   "description": "Backend SaaS ingestion and reporting service for Zen Reporter",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
   "license": "FSL-1.1-MIT",
   "engines": {
     "node": "^22.5.0 || ^24.0.0 || ^26.0.0"
@@ -16,7 +16,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
+    "start": "node dist/src/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

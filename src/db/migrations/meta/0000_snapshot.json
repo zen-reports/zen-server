@@ -1,5 +1,5 @@
 {
-  "id": "26857287-a2f7-421a-a511-244a1fc715a9",
+  "id": "78f7f91f-11b5-477d-b5eb-a009d2ff7c22",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -476,8 +476,14 @@
           "primaryKey": false,
           "notNull": false
         },
-        "playwright_version": {
-          "name": "playwright_version",
+        "runner_version": {
+          "name": "runner_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runner": {
+          "name": "runner",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -715,6 +721,27 @@
         "idx_test_cases_run": {
           "name": "idx_test_cases_run",
           "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_test_cases_tenant_run": {
+          "name": "idx_test_cases_tenant_run",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "run_id",
               "isExpression": false,

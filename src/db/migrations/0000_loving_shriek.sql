@@ -57,7 +57,8 @@ CREATE TABLE "runs" (
 	"git_branch" text,
 	"git_commit" text,
 	"git_commit_full" text,
-	"playwright_version" text,
+	"runner_version" text,
+	"runner" text,
 	"os_name" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -114,5 +115,6 @@ CREATE INDEX "idx_attachments_test" ON "attachments" USING btree ("test_id");-->
 CREATE INDEX "idx_runs_tenant_started" ON "runs" USING btree ("tenant_id","started_at");--> statement-breakpoint
 CREATE INDEX "idx_runs_project" ON "runs" USING btree ("tenant_id","project_name");--> statement-breakpoint
 CREATE INDEX "idx_test_cases_run" ON "test_cases" USING btree ("run_id");--> statement-breakpoint
+CREATE INDEX "idx_test_cases_tenant_run" ON "test_cases" USING btree ("tenant_id","run_id");--> statement-breakpoint
 CREATE INDEX "idx_test_cases_tenant_file" ON "test_cases" USING btree ("tenant_id","file");--> statement-breakpoint
 CREATE INDEX "idx_test_cases_status" ON "test_cases" USING btree ("run_id","status");

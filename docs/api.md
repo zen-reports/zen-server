@@ -98,29 +98,30 @@ The server reads configuration from environment variables or standard defaults:
 
 ### AWS S3 / S3-Compatible Settings (`STORAGE_PROVIDER=s3`)
 
-| Variable                | Description                               | Default                 |
-| :---------------------- | :---------------------------------------- | :---------------------- |
-| `S3_ENDPOINT`           | Endpoint for S3-compatible object storage | `http://localhost:9090` |
-| `S3_BUCKET`             | S3 bucket name for test attachments       | `zen-reports`           |
-| `AWS_REGION`            | AWS region                                | `us-east-1`             |
-| `AWS_ACCESS_KEY_ID`     | Storage access key                        | `mock_access_key`       |
-| `AWS_SECRET_ACCESS_KEY` | Storage secret access key                 | `mock_secret_key`       |
+| Variable                | Description                                                 | Default                                      |
+| :---------------------- | :---------------------------------------------------------- | :------------------------------------------- |
+| `S3_ENDPOINT`           | Custom endpoint for S3-compatible storage (MinIO, R2, Ceph) | _Optional (uses AWS S3 endpoint if omitted)_ |
+| `S3_BUCKET`             | S3 bucket name for test attachments                         | `zen-reports`                                |
+| `AWS_REGION`            | AWS region                                                  | `us-east-1`                                  |
+| `AWS_ACCESS_KEY_ID`     | Storage access key                                          | _Uses AWS SDK credential chain if omitted_   |
+| `AWS_SECRET_ACCESS_KEY` | Storage secret access key                                   | _Uses AWS SDK credential chain if omitted_   |
 
 ### Google Cloud Storage Settings (`STORAGE_PROVIDER=gcp`)
 
-| Variable                         | Description                       | Default                                           |
-| :------------------------------- | :-------------------------------- | :------------------------------------------------ |
-| `GCS_BUCKET`                     | GCS bucket name                   | `zen-reports`                                     |
-| `GCP_PROJECT_ID`                 | Google Cloud project ID           | _Optional if defined in service account_          |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path to service account JSON file | _Uses Application Default Credentials if omitted_ |
+| Variable                         | Description                                             | Default                                           |
+| :------------------------------- | :------------------------------------------------------ | :------------------------------------------------ |
+| `GCS_BUCKET`                     | GCS bucket name                                         | `zen-reports`                                     |
+| `GCP_PROJECT_ID`                 | Google Cloud project ID                                 | _Optional if defined in service account_          |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Path to service account JSON file                       | _Uses Application Default Credentials if omitted_ |
+| `STORAGE_EMULATOR_HOST`          | Custom emulator endpoint (e.g. `http://localhost:4443`) | _Optional (uses real GCS if omitted)_             |
 
 ### Azure Blob Storage Settings (`STORAGE_PROVIDER=azure`)
 
 | Variable                          | Description                  | Default                                    |
 | :-------------------------------- | :--------------------------- | :----------------------------------------- |
 | `AZURE_STORAGE_CONTAINER`         | Azure Blob container name    | `zen-reports`                              |
-| `AZURE_STORAGE_ACCOUNT_NAME`      | Storage account name         | `mock_account`                             |
-| `AZURE_STORAGE_ACCOUNT_KEY`       | Storage account base64 key   |                                            |
+| `AZURE_STORAGE_ACCOUNT_NAME`      | Storage account name         | _Required unless connection string is set_ |
+| `AZURE_STORAGE_ACCOUNT_KEY`       | Storage account base64 key   | _Required unless connection string is set_ |
 | `AZURE_STORAGE_CONNECTION_STRING` | Full Azure connection string | _Optional alternative to account name/key_ |
 
 ---

@@ -41,19 +41,22 @@ export class S3StorageProvider implements BlobStorageProvider {
 
   constructor() {
     this.bucketOrContainerName = process.env.S3_BUCKET || 'zen-reports';
-    const endpoint = process.env.S3_ENDPOINT || 'http://localhost:9090';
+    const endpoint = process.env.S3_ENDPOINT;
     const region = process.env.AWS_REGION || 'us-east-1';
-    const accessKeyId = process.env.AWS_ACCESS_KEY_ID || 'mock_access_key';
-    const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY || 'mock_secret_key';
+    const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
+    const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 
     this.client = new S3Client({
-      endpoint,
+      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
       region,
-      credentials: {
-        accessKeyId,
-        secretAccessKey,
-      },
-      forcePathStyle: true,
+      ...(accessKeyId && secretAccessKey
+        ? {
+            credentials: {
+              accessKeyId,
+              secretAccessKey,
+            },
+          }
+        : {}),
     });
   }
 
@@ -120,6 +123,7 @@ export class GcpStorageProvider implements BlobStorageProvider {
   readonly providerName = 'gcp';
   readonly bucketOrContainerName: string;
   private readonly storage: GoogleCloudStorage;
+  private readonly emulatorHost?: string;
 
   constructor() {
     this.bucketOrContainerName =
@@ -127,10 +131,13 @@ export class GcpStorageProvider implements BlobStorageProvider {
 
     const projectId = process.env.GCP_PROJECT_ID;
     const keyFilename = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    this.emulatorHost = process.env.STORAGE_EMULATOR_HOST?.replace(/\/+$/, '');
 
     this.storage = new GoogleCloudStorage({
       projectId: projectId || undefined,
-      keyFilename: keyFilename || undefined,
+      ...(this.emulatorHost
+        ? { apiEndpoint: this.emulatorHost }
+        : { keyFilename: keyFilename || undefined }),
     });
   }
 
@@ -141,6 +148,25 @@ export class GcpStorageProvider implements BlobStorageProvider {
    */
   async ensureContainerExists(): Promise<void> {
     try {
+      if (this.emulatorHost) {
+        const checkRes = await fetch(
+          `${this.emulatorHost}/storage/v1/b/${encodeURIComponent(this.bucketOrContainerName)}`
+        );
+        if (checkRes.status === 404) {
+          console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
+          const projectId = process.env.GCP_PROJECT_ID || 'test-project';
+          await fetch(
+            `${this.emulatorHost}/storage/v1/b?project=${encodeURIComponent(projectId)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: this.bucketOrContainerName }),
+            }
+          );
+        }
+        return;
+      }
+
       const bucket = this.storage.bucket(this.bucketOrContainerName);
       const [exists] = await bucket.exists();
       if (!exists) {
@@ -165,6 +191,12 @@ export class GcpStorageProvider implements BlobStorageProvider {
     contentType: string,
     expiresInSeconds = 3600
   ): Promise<StoragePresignedUploadResult> {
+    if (this.emulatorHost) {
+      return {
+        uploadUrl: `${this.emulatorHost}/upload/storage/v1/b/${this.bucketOrContainerName}/o?uploadType=media&name=${encodeURIComponent(key)}`,
+      };
+    }
+
     const bucket = this.storage.bucket(this.bucketOrContainerName);
     const file = bucket.file(key);
 
@@ -186,6 +218,10 @@ export class GcpStorageProvider implements BlobStorageProvider {
    * @returns Presigned download URL.
    */
   async getPresignedDownloadUrl(key: string, expiresInSeconds = 3600): Promise<string> {
+    if (this.emulatorHost) {
+      return `${this.emulatorHost}/storage/v1/b/${this.bucketOrContainerName}/o/${encodeURIComponent(key)}?alt=media`;
+    }
+
     const bucket = this.storage.bucket(this.bucketOrContainerName);
     const file = bucket.file(key);
 
@@ -212,13 +248,26 @@ export class AzureStorageProvider implements BlobStorageProvider {
   constructor() {
     this.bucketOrContainerName =
       process.env.AZURE_STORAGE_CONTAINER || process.env.AZURE_CONTAINER_NAME || 'zen-reports';
-    this.accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME || 'mock_account';
+    this.accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME || '';
     this.accountKey = process.env.AZURE_STORAGE_ACCOUNT_KEY || '';
 
     const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
     if (connectionString) {
       this.blobServiceClient = BlobServiceClient.fromConnectionString(connectionString);
+      if (!this.accountName) {
+        const match = connectionString.match(/AccountName=([^;]+)/i);
+        if (match) this.accountName = match[1];
+      }
+      if (!this.accountKey) {
+        const match = connectionString.match(/AccountKey=([^;]+)/i);
+        if (match) this.accountKey = match[1];
+      }
     } else {
+      if (!this.accountName || !this.accountKey) {
+        throw new Error(
+          '[zen-server] Azure Storage requires AZURE_STORAGE_CONNECTION_STRING or both AZURE_STORAGE_ACCOUNT_NAME and AZURE_STORAGE_ACCOUNT_KEY.'
+        );
+      }
       const credential = new StorageSharedKeyCredential(this.accountName, this.accountKey);
       this.blobServiceClient = new BlobServiceClient(
         `https://${this.accountName}.blob.core.windows.net`,

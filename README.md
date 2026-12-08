@@ -85,14 +85,9 @@ Create a `.env` file in the root directory:
 PORT=3000
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/zen_reporter
 STORAGE_PROVIDER=s3
-
-# S3 / MinIO Configuration
-S3_ENDPOINT=http://localhost:9090
-S3_BUCKET=zen-reports
-AWS_REGION=us-east-1
-AWS_ACCESS_KEY_ID=mock_access_key
-AWS_SECRET_ACCESS_KEY=mock_secret_key
 ```
+
+See [docs/api.md](docs/api.md#configuration) for the required environment variables for each storage provider (`s3`, `gcp`, and `azure`).
 
 ### 3. Database Migrations
 

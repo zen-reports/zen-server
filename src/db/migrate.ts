@@ -11,7 +11,7 @@ import { db, sql } from './index.js';
 function resolveMigrationsFolder(): string {
   const candidates = [
     path.join(import.meta.dirname, 'migrations'), // tsx: src/db/migrate.ts
-    path.join(import.meta.dirname, '..', '..', 'src', 'db', 'migrations'), // compiled: dist/src/db/migrate.js
+    path.join(import.meta.dirname, '..', '..', '..', 'src', 'db', 'migrations'), // package root (src/ shipped via npm "files")
   ];
   for (const dir of candidates) {
     if (fs.existsSync(dir)) {
@@ -24,15 +24,10 @@ function resolveMigrationsFolder(): string {
 /**
  * Applies all pending SQL migrations from src/db/migrations to the database, then closes the connection.
  */
-async function runMigrations(): Promise<void> {
+export async function runMigrations(): Promise<void> {
   const migrationsFolder = resolveMigrationsFolder();
   console.log(`[zen-server] Applying migrations from ${migrationsFolder}`);
   await migrate(db, { migrationsFolder });
   console.log('[zen-server] Migrations applied successfully.');
   await sql.end();
 }
-
-runMigrations().catch((err) => {
-  console.error('[zen-server] Migration failed:', err);
-  process.exit(1);
-});

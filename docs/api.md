@@ -155,7 +155,68 @@ npm run build
 npm start
 ```
 
-Upon startup, the server automatically bootstraps a default development tenant:
+### 4. Tenant Management CLI
+
+Custom tenants and API keys are provisioned directly against the database — no running server required. The CLI ships as the package's `zs` binary: install the package and run `zs tenant` anywhere, or use the `npm run tenant` script inside this repository (equivalent, no install needed). The CLI uses the same `DATABASE_URL` as the server, so point it at whichever environment you are provisioning:
+
+```bash
+# Create a tenant (id defaults to a slug of the name) with a generated API key
+zs tenant create "Acme Inc"
+
+# Explicit tenant id, key name, and a self-supplied plaintext key
+zs tenant create "Acme Inc" --id acme --key-name ci --key "your-plaintext-key"
+
+# Supply the key from an environment variable instead (preferred over --key)
+zs tenant create "Acme Inc" --key-env ZEN_TENANT_KEY
+
+# List tenants and their API keys (optionally filter by tenant name)
+zs tenant list
+zs tenant list "Acme Inc"
+
+# Revoke an API key by its key id
+zs tenant revoke <keyId>
+```
+
+The plaintext key (generated or supplied) is printed exactly once and is stored only as its SHA-256 hash. Prefer generated keys or `--key-env` over `--key`: command-line values are visible in process listings and shell history, and self-supplied keys should be long and random. Note that seeding the default dev tenant and provisioning custom tenants are independent: the CLI works alongside the bootstrap and does not replace any tenant or key.
+
+### 5. Deploying from the npm package
+
+The package ships a compiled CLI (`zs`) and server, so consumers do not need a checkout of this repository:
+
+```bash
+# Global install
+npm i -g @zen-reports/zen-server
+zs                 # start the server (same as `zs serve`)
+zs migrate         # apply migrations before the first start
+zs tenant list     # provision / manage tenants
+
+# Or per-invocation
+npx @zen-reports/zen-server tenant list
+```
+
+The repository includes a multi-stage `Dockerfile` (TypeScript compiles in the build stage; only production dependencies ship in the final stage):
+
+```bash
+docker build -t zen-server .
+docker run --rm -p 3000:3000 \
+  -e DATABASE_URL=postgres://user:pass@db.internal:5432/zen \
+  -e STORAGE_PROVIDER=azure \
+  -e AZURE_STORAGE_CONNECTION_STRING="..." \
+  zen-server
+```
+
+The image's entrypoint is `zs`, so `docker run` with no arguments starts the server (`zs serve`), and CLI arguments append: `docker run --rm -e DATABASE_URL=... zen-server tenant create "Acme Inc"`.
+
+Two deployment notes:
+
+- The image ships with `NODE_ENV=production` baked in, so the default development tenant bootstrap is **skipped** — run `docker run ... zen-server migrate` and `... zen-server tenant create "Name"` explicitly (override with `-e NODE_ENV=development` if you want the dev tenant inside the container).
+- The `DATABASE_URL` fallback (`postgresql://postgres:postgres@localhost:5432/zen_reporter`) refers to `localhost` _inside the container_ — always pass an explicit `-e DATABASE_URL` pointing at your database.
+
+To publish: push a git tag like `v1.0.0` — the GitHub Actions workflow (`.github/workflows/docker.yml`) builds the image and pushes it to `ghcr.io/zen-reports/zen-server:1.0.0` (plus a `1.0` minor tag). Pull it with `docker pull ghcr.io/zen-reports/zen-server:1.0.0`.
+
+Configure `DATABASE_URL`, `STORAGE_PROVIDER` (plus the provider's credentials), `PORT`, and — in production — `ZEN_DEV_API_KEY` through the deployment environment. Provisioning is done before or alongside the first start via `zs migrate` and `zs tenant create ...`.
+
+Upon startup (when `NODE_ENV` is not `production`), the server automatically bootstraps a default development tenant:
 
 - **Tenant ID**: `default-tenant`
 - **Development API Key**: `zr_live_dev_api_key_12345`
@@ -198,6 +259,8 @@ Public health status check. Does not require authentication.
 #### `POST /api/v1/runs`
 
 Ingests a completed test execution run, test cases, and attachment records. Re-ingesting an existing `runId` owned by the same tenant updates the run record and replaces its attachment rows idempotently; attempting to ingest a `runId` owned by another tenant returns `409 Conflict`.
+
+> **Note on `runId` values:** clients should generate a unique `runId` per execution (e.g. include the start timestamp). A hard-coded `runId` reused across executions does not create a new run — each new upload overwrites the previous run's record and attachments, leaving only the latest. See the `runId` resolution notes in the zen-reporter configuration docs.
 
 > **Note**: Test case IDs are structured as `${runId}::${project || 'default'}::${file}::${title}`. Attachments include the `project` identifier alongside `file` and `title` to uniquely link to multi-browser/multi-project test runs without collision.
 

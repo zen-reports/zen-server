@@ -33,6 +33,7 @@ export const apiKeys = pgTable(
     keyHash: text('key_hash').notNull().unique(),
     name: text('name').notNull(),
     projectId: text('project_id'),
+    readOnly: boolean('read_only').default(false).notNull(),
     revoked: boolean('revoked').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
@@ -85,6 +86,8 @@ export const runs = pgTable(
     runnerVersion: text('runner_version'),
     runner: text('runner'),
     osName: text('os_name'),
+    executionEnvironment: text('execution_environment'),
+    testEnvironment: text('test_environment'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

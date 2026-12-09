@@ -169,9 +169,10 @@ zs tenant create "Acme Inc" --id acme --key-name ci --key "your-plaintext-key"
 # Supply the key from an environment variable instead (preferred over --key)
 zs tenant create "Acme Inc" --key-env ZEN_TENANT_KEY
 
-# Create an additional org-wide or project-scoped API key for an existing tenant
-zs key create --tenant acme --name "Org Admin Key"
+# Create an additional org-wide (always read-only) or project-scoped API key for an existing tenant
+zs key create --tenant acme --name "Admin Dashboard (Read-Only)"
 zs key create --tenant acme --project my-e2e-project --name "E2E CI Key"
+zs key create --tenant acme --project my-e2e-project --read-only --name "Viewer Key"
 
 # List tenants or keys (optionally filter by tenant or project)
 zs tenant list
@@ -220,12 +221,14 @@ Two deployment notes:
 
 To publish: push a git tag like `v1.0.0` — the GitHub Actions workflow (`.github/workflows/docker.yml`) builds the image and pushes it to `ghcr.io/zen-reports/zen-server:1.0.0` (plus a `1.0` minor tag). Pull it with `docker pull ghcr.io/zen-reports/zen-server:1.0.0`.
 
-Configure `DATABASE_URL`, `STORAGE_PROVIDER` (plus the provider's credentials), `PORT`, and — in production — `ZEN_DEV_API_KEY` through the deployment environment. Provisioning is done before or alongside the first start via `zs migrate` and `zs tenant create ...`.
+Configure `DATABASE_URL`, `STORAGE_PROVIDER` (plus the provider's credentials), `PORT`, optionally `STORAGE_CORS_ORIGINS` (comma-separated origins for bucket/container `GET`/`HEAD`/`PUT` CORS; defaults to `*` outside production), and — in production — `ZEN_DEV_API_KEY` through the deployment environment. Provisioning is done before or alongside the first start via `zs migrate` and `zs tenant create ...`.
 
 Upon startup (when `NODE_ENV` is not `production`), the server automatically bootstraps a default development tenant:
 
 - **Tenant ID**: `default-tenant`
-- **Development API Key**: `zr_live_dev_api_key_12345`
+- **Default Project ID**: `default-project` (override with `ZEN_DEV_PROJECT_ID`)
+- **Development Project API Key (scoped to `default-project`)**: `zr_live_dev_api_key_12345`
+- **Development Org Admin Key (org-wide, read-only)**: `zr_live_dev_admin_key_12345`
 - **S3 Bucket**: Initializes bucket `zen-reports` if not already present.
 
 ---
@@ -239,8 +242,9 @@ All routes under `/api/v1/` require an API key passed in either of the following
 
 Requests with missing or invalid keys return `401 Unauthorized` or `403 Forbidden`. The tenant context (and optional project scope) is automatically derived from the API key:
 
-- **Org-wide keys** (`projectId` unset) can ingest and query runs across all projects in the tenant, and optionally filter reads via `?projectId=...`.
-- **Project-scoped keys** (`projectId` set) are restricted to that single project for ingestion, listing, history, run details, and presigned attachment URLs.
+- **Org-wide keys** (`projectId` unset) are always **read-only** (`GET` endpoints only across all projects in the tenant, optionally filtered via `?projectId=...`).
+- **Project-scoped keys** (`projectId` set) are restricted to that single project (read/write by default, or read-only with `--read-only`).
+- **Read-only keys** can access `GET` endpoints only; `POST` requests return `403 Forbidden`.
 
 ---
 
@@ -306,6 +310,8 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
   "runner": "playwright",
   "runnerVersion": "1.65.0",
   "osName": "Linux",
+  "executionEnvironment": "ci",
+  "testEnvironment": "staging",
   "testCases": [
     {
       "id": "2026-11-04T17-00-00__unit-tests::chromium::auth.spec.ts::user can log in",
@@ -350,7 +356,7 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
 
 **Error Responses**:
 
-- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `startedAt`, `endedAt`), invalid timestamps, non-array `testCases`/`attachments`, or missing `projectId` when authenticating with a project-scoped API key.
+- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `projectId`, `startedAt`, `endedAt`), invalid timestamps, or non-array `testCases`/`attachments`.
 - `403 Forbidden`: `projectId` does not match the authenticated project-scoped API key.
 - `409 Conflict`: `runId` already exists for a different tenant.
 
@@ -365,6 +371,8 @@ Returns a paginated list of test runs belonging to the tenant (and scoped projec
 - `page` (number, default: `1`)
 - `limit` (number, default: `20`, max: `100`)
 - `projectId` (string, optional) — Filter runs by project. Org-wide keys can filter to any project; project-scoped keys always filter by their bound project and return `403 Forbidden` if a different `projectId` is requested.
+- `executionEnvironment` (string, optional) — Filter runs by execution environment (e.g. `ci`, `local`).
+- `testEnvironment` (string, optional) — Filter runs by target SUT environment (e.g. `staging`, `prod`).
 
 **Response (`200 OK`)**:
 
@@ -433,6 +441,8 @@ Returns an aggregated `HistoryData` payload for the authenticated tenant, includ
 
 - `windowSize` (number, default: `50`, max: `200`)
 - `projectId` (string, optional) — Filter history aggregation to a single project (enforced to match for project-scoped API keys; returns `403 Forbidden` on mismatch).
+- `executionEnvironment` (string, optional) — Filter history aggregation by execution environment (e.g. `ci`, `local`).
+- `testEnvironment` (string, optional) — Filter history aggregation by target SUT environment (e.g. `staging`, `prod`).
 
 **Response (`200 OK`)**:
 
@@ -465,6 +475,28 @@ Returns an aggregated `HistoryData` payload for the authenticated tenant, includ
   "regressions": [],
   "slowest": [],
   "files": []
+}
+```
+
+---
+
+#### `GET /api/v1/projects`
+
+Returns a summary list of projects with uploaded runs for the authenticated tenant (or the bound project when using a project-scoped API key), ordered by most recent run.
+
+**Response (`200 OK`)**:
+
+```json
+{
+  "data": [
+    {
+      "projectId": "core-api",
+      "projectName": "Core API",
+      "runCount": 14,
+      "lastRunAt": "2026-11-04T17:00:00.000Z",
+      "lastRunStatus": "failed"
+    }
+  ]
 }
 ```
 

@@ -5,8 +5,10 @@ import { tenants, apiKeys } from './db/schema.js';
 import { hashApiKey } from './services/auth.js';
 
 export const TENANT_USAGE = `Tenant commands:
-  zs tenant create <name> [--id <tenantId>] [--project <projectId>] [--key <plaintext>] [--key-env <VAR>] [--key-name <name>]
-      Create a tenant with one API key (org-wide by default, or scoped with --project).
+  zs tenant create <name> [--id <tenantId>] [--project <projectId>] [--read-only] [--key <plaintext>] [--key-env <VAR>] [--key-name <name>]
+      Create a tenant with one API key.
+      Omit --project for an org-wide read-only key, or pass --project <projectId> for a project-scoped key.
+      Pass --read-only to restrict a project-scoped key to read-only endpoints.
       The plaintext key is printed exactly once.
       The key is taken from --key, from the environment variable named by --key-env,
       or generated if neither is given. Prefer --key-env over --key: command-line
@@ -25,9 +27,10 @@ Environment:
 `;
 
 export const KEY_USAGE = `Key commands:
-  zs key create --tenant <tenantId> [--project <projectId>] [--name <name>] [--key <plaintext>] [--key-env <VAR>]
+  zs key create --tenant <tenantId> [--project <projectId>] [--read-only] [--name <name>] [--key <plaintext>] [--key-env <VAR>]
       Create an API key for an existing tenant.
-      Omit --project for an org-wide key, or pass --project <projectId> for a project-scoped key.
+      Omit --project for an org-wide read-only key, or pass --project <projectId> for a project-scoped key.
+      Pass --read-only to restrict a project-scoped key to read-only endpoints.
       The plaintext key is printed exactly once.
   zs key list [--tenant <tenantId>] [--project <projectId>]
       List API keys and their project scope.
@@ -70,31 +73,37 @@ function resolveKeyPlaintext(key?: string, keyEnv?: string): string {
  * @param projectId - Bound project ID, or `null` for org-wide keys.
  * @returns Human-readable scope badge.
  */
-function formatKeyScope(projectId: string | null): string {
-  return projectId ? `[project: ${projectId}]` : '[org-wide]';
+function formatKeyScope(projectId: string | null, readOnly = false): string {
+  const scope = projectId ? `[project: ${projectId}]` : '[org-wide]';
+  return readOnly ? `${scope} [read-only]` : scope;
 }
 
 /**
- * Parses `--flag value` pairs and optional single positional argument from CLI args.
+ * Parses `--flag value` pairs, boolean flags, and optional single positional argument from CLI args.
  *
  * @param args - Raw CLI argument array.
  * @param allowedFlags - Flag names expecting a non-empty string value.
  * @param helpCmd - Help command shown in error messages (e.g. `zs key help`).
  * @param allowPositional - Whether a single positional argument is permitted.
- * @returns Parsed flag map and optional positional argument.
+ * @param booleanFlags - Flag names that take no value.
+ * @returns Parsed flag map, boolean flags set, and optional positional argument.
  */
 function parseCliArgs(
   args: string[],
   allowedFlags: readonly string[],
   helpCmd: string,
-  allowPositional = false
-): { flags: Record<string, string>; positional?: string } {
+  allowPositional = false,
+  booleanFlags: readonly string[] = []
+): { flags: Record<string, string>; booleans: Set<string>; positional?: string } {
   const flags: Record<string, string> = {};
+  const booleans = new Set<string>();
   let positional: string | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (allowedFlags.includes(arg)) {
+    if (booleanFlags.includes(arg)) {
+      booleans.add(arg);
+    } else if (allowedFlags.includes(arg)) {
       const rawValue = args[i + 1];
       if (rawValue === undefined) {
         throw new Error(`Missing value for ${arg}. Run \`${helpCmd}\`.`);
@@ -112,7 +121,7 @@ function parseCliArgs(
     }
   }
 
-  return { flags, positional };
+  return { flags, booleans, positional };
 }
 
 /**
@@ -122,13 +131,15 @@ function parseCliArgs(
  * @param plaintext - Plaintext API key to hash.
  * @param name - Human-readable key label.
  * @param projectId - Optional project scope (`null` for org-wide).
+ * @param readOnly - Whether the key is restricted to read-only endpoints.
  * @returns Row values ready for `db.insert(apiKeys)`.
  */
 function buildNewApiKeyValues(
   tenantId: string,
   plaintext: string,
   name: string,
-  projectId?: string
+  projectId?: string,
+  readOnly = false
 ) {
   return {
     id: `${tenantId}-key-${crypto.randomBytes(4).toString('hex')}`,
@@ -136,6 +147,7 @@ function buildNewApiKeyValues(
     keyHash: hashApiKey(plaintext),
     name,
     projectId: projectId ?? null,
+    readOnly,
   };
 }
 
@@ -150,12 +162,12 @@ function buildNewApiKeyValues(
 function printCreatedKeyDetails(
   prefix: string,
   tenant: { id: string; name: string },
-  apiKey: { id: string; name: string; projectId: string | null },
+  apiKey: { id: string; name: string; projectId: string | null; readOnly: boolean },
   plaintext: string
 ): void {
   console.log(`[${prefix}]   Tenant:  ${tenant.id} (${tenant.name})`);
   console.log(
-    `[${prefix}]   Key:     ${apiKey.id} (${apiKey.name}) ${formatKeyScope(apiKey.projectId)}`
+    `[${prefix}]   Key:     ${apiKey.id} (${apiKey.name}) ${formatKeyScope(apiKey.projectId, apiKey.readOnly)}`
   );
   console.log(`[${prefix}]   Plaintext API key (shown once — store it somewhere safe):`);
   console.log(`[${prefix}]   ${plaintext}`);
@@ -171,17 +183,24 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 async function createTenant(args: string[]): Promise<void> {
-  const { flags, positional: name } = parseCliArgs(
+  const {
+    flags,
+    booleans,
+    positional: name,
+  } = parseCliArgs(
     args,
     ['--id', '--project', '--key', '--key-env', '--key-name'],
     'zs tenant help',
-    true
+    true,
+    ['--read-only']
   );
   if (!name) {
     throw new Error('Missing tenant name. Run `zs tenant help`.');
   }
   const id = flags['--id'] || slugify(name);
   const projectId = flags['--project'];
+  // Org-wide keys (no --project) are always strictly read-only.
+  const readOnly = projectId ? booleans.has('--read-only') : true;
   const keyName = flags['--key-name'] || 'Primary API Key';
   const plaintext = resolveKeyPlaintext(flags['--key'], flags['--key-env']);
 
@@ -200,11 +219,12 @@ async function createTenant(args: string[]): Promise<void> {
 
     const createdKey = await tx
       .insert(apiKeys)
-      .values(buildNewApiKeyValues(createdTenant.id, plaintext, keyName, projectId))
+      .values(buildNewApiKeyValues(createdTenant.id, plaintext, keyName, projectId, readOnly))
       .returning({
         id: apiKeys.id,
         name: apiKeys.name,
         projectId: apiKeys.projectId,
+        readOnly: apiKeys.readOnly,
         createdAt: apiKeys.createdAt,
       })
       .then((rows) => rows[0]);
@@ -245,7 +265,7 @@ async function listTenants(args: string[]): Promise<void> {
     }
     for (const key of keys) {
       console.log(
-        `[tenant]   Key:     ${key.id} (${key.name}) ${formatKeyScope(key.projectId)}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
+        `[tenant]   Key:     ${key.id} (${key.name}) ${formatKeyScope(key.projectId, key.readOnly)}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
       );
     }
   }
@@ -273,10 +293,12 @@ async function revokeKey(args: string[], prefix = 'tenant'): Promise<void> {
  * @param args - CLI arguments following `zs key create`.
  */
 async function createKey(args: string[]): Promise<void> {
-  const { flags } = parseCliArgs(
+  const { flags, booleans } = parseCliArgs(
     args,
     ['--tenant', '--project', '--name', '--key', '--key-env'],
-    'zs key help'
+    'zs key help',
+    false,
+    ['--read-only']
   );
   const tenantId = flags['--tenant'];
   if (!tenantId) {
@@ -291,16 +313,19 @@ async function createKey(args: string[]): Promise<void> {
   }
 
   const projectId = flags['--project'];
+  // Org-wide keys (no --project) are always strictly read-only.
+  const readOnly = projectId ? booleans.has('--read-only') : true;
   const plaintext = resolveKeyPlaintext(flags['--key'], flags['--key-env']);
   const resolvedName = flags['--name'] || (projectId ? `${projectId} API Key` : 'Org-wide API Key');
 
   const [createdKey] = await db
     .insert(apiKeys)
-    .values(buildNewApiKeyValues(tenant.id, plaintext, resolvedName, projectId))
+    .values(buildNewApiKeyValues(tenant.id, plaintext, resolvedName, projectId, readOnly))
     .returning({
       id: apiKeys.id,
       name: apiKeys.name,
       projectId: apiKeys.projectId,
+      readOnly: apiKeys.readOnly,
     });
 
   console.log('[key] API key created.');
@@ -332,7 +357,7 @@ async function listKeys(args: string[]): Promise<void> {
 
   for (const key of keys) {
     console.log(
-      `[key] ${key.id} | tenant=${key.tenantId} | ${formatKeyScope(key.projectId)} | ${key.name}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
+      `[key] ${key.id} | tenant=${key.tenantId} | ${formatKeyScope(key.projectId, key.readOnly)} | ${key.name}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
     );
   }
 }

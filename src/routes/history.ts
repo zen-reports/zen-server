@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../db/index.js';
 import { runs, testCases } from '../db/schema.js';
-import { resolveQueryProjectId } from '../services/auth.js';
+import { buildRunsWhere, resolveQueryProjectId } from '../services/auth.js';
 import type { Env } from '../types.js';
 
 export const historyRouter = new Hono<Env>();
@@ -30,9 +30,7 @@ historyRouter.get('/', async (c) => {
   const rawWindow = Number(c.req.query('windowSize') ?? 50);
   const windowSize = Number.isFinite(rawWindow) && rawWindow > 0 ? Math.min(200, rawWindow) : 50;
 
-  const runsWhere = projectFilter.projectId
-    ? and(eq(runs.tenantId, tenantId), eq(runs.projectId, projectFilter.projectId))
-    : eq(runs.tenantId, tenantId);
+  const runsWhere = buildRunsWhere(tenantId, projectFilter);
 
   const recentRuns = await db
     .select({
@@ -63,6 +61,8 @@ historyRouter.get('/', async (c) => {
       runnerVersion: runs.runnerVersion,
       runner: runs.runner,
       osName: runs.osName,
+      executionEnvironment: runs.executionEnvironment,
+      testEnvironment: runs.testEnvironment,
       executorName: runs.executorName,
       executorEmail: runs.executorEmail,
     })
@@ -301,6 +301,8 @@ historyRouter.get('/', async (c) => {
     runner_version: r.runnerVersion ?? undefined,
     runner: r.runner ?? undefined,
     os_name: r.osName ?? undefined,
+    execution_environment: r.executionEnvironment ?? undefined,
+    test_environment: r.testEnvironment ?? undefined,
     executor_name: r.executorName ?? undefined,
     executor_email: r.executorEmail ?? undefined,
   }));

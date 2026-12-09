@@ -1,5 +1,5 @@
 {
-  "id": "7932edd8-995d-4f45-9420-f07d568cbb17",
+  "id": "7f595efd-35d0-4596-b97c-7b2357ae05f6",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -37,6 +37,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "read_only": {
+          "name": "read_only",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "revoked": {
           "name": "revoked",
@@ -523,6 +530,18 @@
         },
         "os_name": {
           "name": "os_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "execution_environment": {
+          "name": "execution_environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "test_environment": {
+          "name": "test_environment",
           "type": "text",
           "primaryKey": false,
           "notNull": false

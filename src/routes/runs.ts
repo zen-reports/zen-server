@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import path from 'node:path';
 import { db } from '../db/index.js';
 import { attachments, runs, testCases, testDetails } from '../db/schema.js';
-import { resolveQueryProjectId } from '../services/auth.js';
+import { buildRunsWhere, resolveQueryProjectId } from '../services/auth.js';
 import {
   BUCKET_NAME,
   getPresignedDownloadUrl,
@@ -121,9 +121,7 @@ runsRouter.get('/', async (c) => {
   const limit = parsePositiveInt(c.req.query('limit'), 20, 100);
   const offset = (page - 1) * limit;
 
-  const whereClause = projectFilter.projectId
-    ? and(eq(runs.tenantId, tenantId), eq(runs.projectId, projectFilter.projectId))
-    : eq(runs.tenantId, tenantId);
+  const whereClause = buildRunsWhere(tenantId, projectFilter);
 
   const [tenantRuns, [countResult]] = await Promise.all([
     db.query.runs.findMany({
@@ -233,6 +231,8 @@ runsRouter.post('/', async (c) => {
     runnerVersion,
     runner,
     osName,
+    executionEnvironment,
+    testEnvironment,
     testCases: rawTestCases = [],
     attachments: rawAttachments = [],
   } = rawBody;
@@ -262,17 +262,16 @@ runsRouter.post('/', async (c) => {
   const incomingProjectName =
     typeof projectName === 'string' && projectName.trim() ? projectName.trim() : undefined;
 
-  if (scopedProjectId) {
-    if (!incomingProjectId) {
-      return c.json({ error: 'projectId is required when using a project-scoped API key' }, 400);
-    }
-    if (incomingProjectId !== scopedProjectId) {
-      return c.json({ error: 'API key is not authorized for the requested projectId' }, 403);
-    }
+  if (!incomingProjectId) {
+    return c.json({ error: 'Missing required run field: projectId' }, 400);
   }
 
-  const resolvedProjectId = incomingProjectId ?? incomingProjectName ?? 'Default';
-  const resolvedProjectName = incomingProjectName ?? incomingProjectId ?? 'Default';
+  if (scopedProjectId && incomingProjectId !== scopedProjectId) {
+    return c.json({ error: 'API key is not authorized for the requested projectId' }, 403);
+  }
+
+  const resolvedProjectId = incomingProjectId;
+  const resolvedProjectName = incomingProjectName ?? incomingProjectId;
 
   const incomingTestCases = rawTestCases as IncomingTestCase[];
   const incomingAttachments = rawAttachments as IncomingAttachment[];
@@ -322,6 +321,14 @@ runsRouter.post('/', async (c) => {
       runnerVersion: typeof runnerVersion === 'string' && runnerVersion ? runnerVersion : null,
       runner: typeof runner === 'string' && runner ? runner : null,
       osName: typeof osName === 'string' && osName ? osName : null,
+      executionEnvironment:
+        typeof executionEnvironment === 'string' && executionEnvironment.trim()
+          ? executionEnvironment.trim()
+          : null,
+      testEnvironment:
+        typeof testEnvironment === 'string' && testEnvironment.trim()
+          ? testEnvironment.trim()
+          : null,
     };
 
     // Insert or update run only when owned by the same tenant

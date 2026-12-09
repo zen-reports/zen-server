@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   CreateBucketCommand,
   HeadBucketCommand,
+  PutBucketCorsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Storage as GoogleCloudStorage } from '@google-cloud/storage';
@@ -29,6 +30,25 @@ export interface BlobStorageProvider {
     expiresInSeconds?: number
   ): Promise<StoragePresignedUploadResult>;
   getPresignedDownloadUrl(key: string, expiresInSeconds?: number): Promise<string>;
+}
+
+/**
+ * Resolves allowed CORS origins for object storage buckets/containers.
+ *
+ * Uses `STORAGE_CORS_ORIGINS` (comma-separated) when set; defaults to `['*']` in
+ * non-production environments so local emulators (Azurite, MinIO) work out of the box.
+ *
+ * @returns List of allowed origin strings, or empty array when CORS configuration is skipped.
+ */
+function resolveStorageCorsOrigins(): string[] {
+  const raw = process.env.STORAGE_CORS_ORIGINS;
+  if (raw !== undefined) {
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return process.env.NODE_ENV === 'production' ? [] : ['*'];
 }
 
 /**
@@ -74,6 +94,30 @@ export class S3StorageProvider implements BlobStorageProvider {
         await this.client.send(new CreateBucketCommand({ Bucket: this.bucketOrContainerName }));
       } catch (err) {
         console.warn(`[zen-server] S3 Bucket init notice:`, (err as Error).message);
+      }
+    }
+
+    const corsOrigins = resolveStorageCorsOrigins();
+    if (corsOrigins.length > 0) {
+      try {
+        await this.client.send(
+          new PutBucketCorsCommand({
+            Bucket: this.bucketOrContainerName,
+            CORSConfiguration: {
+              CORSRules: [
+                {
+                  AllowedOrigins: corsOrigins,
+                  AllowedMethods: ['GET', 'HEAD', 'PUT'],
+                  AllowedHeaders: ['*'],
+                  ExposeHeaders: ['ETag'],
+                  MaxAgeSeconds: 3600,
+                },
+              ],
+            },
+          })
+        );
+      } catch (err) {
+        console.warn(`[zen-server] S3 CORS init notice:`, (err as Error).message);
       }
     }
   }
@@ -172,6 +216,18 @@ export class GcpStorageProvider implements BlobStorageProvider {
       if (!exists) {
         console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
         await bucket.create();
+      }
+
+      const corsOrigins = resolveStorageCorsOrigins();
+      if (corsOrigins.length > 0) {
+        await bucket.setCorsConfiguration([
+          {
+            origin: corsOrigins,
+            method: ['GET', 'HEAD', 'PUT'],
+            responseHeader: ['Content-Type'],
+            maxAgeSeconds: 3600,
+          },
+        ]);
       }
     } catch (err) {
       console.warn(`[zen-server] GCS Bucket init notice:`, (err as Error).message);
@@ -285,6 +341,21 @@ export class AzureStorageProvider implements BlobStorageProvider {
     try {
       const containerClient = this.blobServiceClient.getContainerClient(this.bucketOrContainerName);
       await containerClient.createIfNotExists();
+
+      const corsOrigins = resolveStorageCorsOrigins();
+      if (corsOrigins.length > 0) {
+        await this.blobServiceClient.setProperties({
+          cors: [
+            {
+              allowedOrigins: corsOrigins.join(','),
+              allowedMethods: 'GET,HEAD,PUT,OPTIONS',
+              allowedHeaders: '*',
+              exposedHeaders: '*',
+              maxAgeInSeconds: 3600,
+            },
+          ],
+        });
+      }
     } catch (err) {
       console.warn(`[zen-server] Azure Container init notice:`, (err as Error).message);
     }

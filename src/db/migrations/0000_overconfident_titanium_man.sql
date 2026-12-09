@@ -4,6 +4,7 @@ CREATE TABLE "api_keys" (
 	"key_hash" text NOT NULL,
 	"name" text NOT NULL,
 	"project_id" text,
+	"read_only" boolean DEFAULT false NOT NULL,
 	"revoked" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"last_used_at" timestamp with time zone,
@@ -62,6 +63,8 @@ CREATE TABLE "runs" (
 	"runner_version" text,
 	"runner" text,
 	"os_name" text,
+	"execution_environment" text,
+	"test_environment" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

@@ -115,7 +115,9 @@ npm start
 Upon initial startup in development mode, the server automatically bootstraps a default development tenant:
 
 - **Tenant ID**: `default-tenant`
-- **Development API Key**: `zr_live_dev_api_key_12345`
+- **Default Project ID**: `default-project` (override with `ZEN_DEV_PROJECT_ID`)
+- **Development Project API Key (read/write, scoped to `default-project`)**: `zr_live_dev_api_key_12345`
+- **Development Org Admin Key (org-wide, read-only)**: `zr_live_dev_admin_key_12345`
 
 ---
 
@@ -137,7 +139,7 @@ export default defineConfig({
           mode: 'remote',
           serverUrl: process.env.ZEN_SERVER_URL || 'http://localhost:3000',
           apiKey: process.env.ZEN_REPORTER_API_KEY || 'zr_live_dev_api_key_12345',
-          projectId: 'my-e2e-project',
+          projectId: 'default-project',
         },
       },
     ],
@@ -161,7 +163,7 @@ export default defineConfig({
           mode: 'remote',
           serverUrl: process.env.ZEN_SERVER_URL || 'http://localhost:3000',
           apiKey: process.env.ZEN_REPORTER_API_KEY || 'zr_live_dev_api_key_12345',
-          projectId: 'my-unit-project',
+          projectId: 'default-project',
         },
       }),
     ],
@@ -177,8 +179,9 @@ See the full API specification in [docs/api.md](docs/api.md):
 
 - `GET /health`: Health status endpoint.
 - `POST /api/v1/runs`: Ingest completed test run metadata and test cases.
-- `GET /api/v1/runs`: Paginated run listing for the authenticated tenant (supports `?projectId=...` and project-scoped API keys).
-- `GET /api/v1/history?windowSize=50`: Aggregated `HistoryData` payload (supports `?projectId=...`; runs with project durations and step categories, plus flaky, regressions, slowest, and files).
+- `GET /api/v1/runs`: Paginated run listing for the authenticated tenant (supports `?projectId=...`, `?executionEnvironment=...`, `?testEnvironment=...`, and project-scoped API keys).
+- `GET /api/v1/projects`: Project directory summary (`projectId`, `projectName`, `runCount`, `lastRunAt`, `lastRunStatus`) for the authenticated tenant/scope.
+- `GET /api/v1/history?windowSize=50`: Aggregated `HistoryData` payload (supports `?projectId=...`, `?executionEnvironment=...`, `?testEnvironment=...`; runs with project durations and step categories, plus flaky, regressions, slowest, and files).
 - `GET /api/v1/runs/:runId`: Fetch run summary and lightweight test cases.
 - `GET /api/v1/runs/:runId/tests/:testId`: Lazy-load execution details and presigned attachment URLs for a single test.
 - `POST /api/v1/runs/:runId/attachments/presign`: Request presigned upload URL for direct attachment upload.

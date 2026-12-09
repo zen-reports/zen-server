@@ -155,12 +155,12 @@ npm run build
 npm start
 ```
 
-### 4. Tenant Management CLI
+### 4. Tenant & Key Management CLI
 
-Custom tenants and API keys are provisioned directly against the database — no running server required. The CLI ships as the package's `zs` binary: install the package and run `zs tenant` anywhere, or use the `npm run tenant` script inside this repository (equivalent, no install needed). The CLI uses the same `DATABASE_URL` as the server, so point it at whichever environment you are provisioning:
+Custom tenants and API keys are provisioned directly against the database — no running server required. The CLI ships as the package's `zs` binary: install the package and run `zs tenant` / `zs key` anywhere, or use `npm run tenant` / `npm run key` inside this repository (equivalent, no install needed). The CLI uses the same `DATABASE_URL` as the server, so point it at whichever environment you are provisioning:
 
 ```bash
-# Create a tenant (id defaults to a slug of the name) with a generated API key
+# Create a tenant (id defaults to a slug of the name) with an org-wide API key
 zs tenant create "Acme Inc"
 
 # Explicit tenant id, key name, and a self-supplied plaintext key
@@ -169,11 +169,17 @@ zs tenant create "Acme Inc" --id acme --key-name ci --key "your-plaintext-key"
 # Supply the key from an environment variable instead (preferred over --key)
 zs tenant create "Acme Inc" --key-env ZEN_TENANT_KEY
 
-# List tenants and their API keys (optionally filter by tenant name)
+# Create an additional org-wide or project-scoped API key for an existing tenant
+zs key create --tenant acme --name "Org Admin Key"
+zs key create --tenant acme --project my-e2e-project --name "E2E CI Key"
+
+# List tenants or keys (optionally filter by tenant or project)
 zs tenant list
-zs tenant list "Acme Inc"
+zs key list --tenant acme
+zs key list --tenant acme --project my-e2e-project
 
 # Revoke an API key by its key id
+zs key revoke <keyId>
 zs tenant revoke <keyId>
 ```
 
@@ -231,7 +237,10 @@ All routes under `/api/v1/` require an API key passed in either of the following
 - `Authorization: Bearer <API_KEY>`
 - `X-API-Key: <API_KEY>`
 
-Requests with missing or invalid keys return `401 Unauthorized` or `403 Forbidden`. The tenant context is automatically derived from the API key.
+Requests with missing or invalid keys return `401 Unauthorized` or `403 Forbidden`. The tenant context (and optional project scope) is automatically derived from the API key:
+
+- **Org-wide keys** (`projectId` unset) can ingest and query runs across all projects in the tenant, and optionally filter reads via `?projectId=...`.
+- **Project-scoped keys** (`projectId` set) are restricted to that single project for ingestion, listing, history, run details, and presigned attachment URLs.
 
 ---
 
@@ -275,6 +284,7 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
 {
   "runId": "2026-11-04T17-00-00__unit-tests",
   "runName": "Unit Tests Run #1",
+  "projectId": "core-api",
   "projectName": "Core API",
   "startedAt": "2026-11-04T17:00:00.000Z",
   "endedAt": "2026-11-04T17:01:30.000Z",
@@ -340,19 +350,21 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
 
 **Error Responses**:
 
-- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `startedAt`, `endedAt`), invalid timestamps, or non-array `testCases`/`attachments`.
+- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `startedAt`, `endedAt`), invalid timestamps, non-array `testCases`/`attachments`, or missing `projectId` when authenticating with a project-scoped API key.
+- `403 Forbidden`: `projectId` does not match the authenticated project-scoped API key.
 - `409 Conflict`: `runId` already exists for a different tenant.
 
 ---
 
 #### `GET /api/v1/runs`
 
-Returns a paginated list of test runs belonging to the tenant.
+Returns a paginated list of test runs belonging to the tenant (and scoped project, if using a project-scoped API key).
 
 **Query Parameters**:
 
 - `page` (number, default: `1`)
 - `limit` (number, default: `20`, max: `100`)
+- `projectId` (string, optional) — Filter runs by project. Org-wide keys can filter to any project; project-scoped keys always filter by their bound project and return `403 Forbidden` if a different `projectId` is requested.
 
 **Response (`200 OK`)**:
 
@@ -363,6 +375,7 @@ Returns a paginated list of test runs belonging to the tenant.
       "id": "2026-11-04T17-00-00__unit-tests",
       "tenantId": "default-tenant",
       "runName": "Unit Tests Run #1",
+      "projectId": "core-api",
       "projectName": "Core API",
       "startedAt": "2026-11-04T17:00:00.000Z",
       "endedAt": "2026-11-04T17:01:30.000Z",
@@ -419,6 +432,7 @@ Returns an aggregated `HistoryData` payload for the authenticated tenant, includ
 **Query Parameters**:
 
 - `windowSize` (number, default: `50`, max: `200`)
+- `projectId` (string, optional) — Filter history aggregation to a single project (enforced to match for project-scoped API keys; returns `403 Forbidden` on mismatch).
 
 **Response (`200 OK`)**:
 
@@ -503,9 +517,12 @@ Requests a short-lived presigned PUT URL (or Azure SAS URL) allowing clients to 
 ```json
 {
   "fileName": "trace.zip",
-  "contentType": "application/zip"
+  "contentType": "application/zip",
+  "projectId": "core-api"
 }
 ```
+
+_(Note: `projectId` is optional; when provided with a project-scoped API key, it must match the key's bound project or `403 Forbidden` is returned.)_
 
 **Response (`200 OK`)**:
 

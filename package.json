@@ -34,7 +34,8 @@
     "prepare": "husky",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/cli.ts migrate",
-    "tenant": "tsx src/cli.ts tenant"
+    "tenant": "tsx src/cli.ts tenant",
+    "key": "tsx src/cli.ts key"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,json,md}": [

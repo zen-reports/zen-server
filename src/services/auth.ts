@@ -94,7 +94,34 @@ export async function authMiddleware(c: Context<Env>, next: Next) {
       .catch(() => {});
   }
 
-  // Store tenant context
+  // Store tenant and optional project scope context
   c.set('tenantId', matchedKey.tenantId);
+  c.set('scopedProjectId', matchedKey.projectId ?? null);
   await next();
+}
+
+/**
+ * Resolves the effective projectId filter for read queries (`GET /runs`, `GET /history`).
+ *
+ * - Project-scoped keys always filter by their bound `projectId` and return 403 if a different
+ *   `projectId` is requested.
+ * - Org-wide keys (`scopedProjectId === null`) optionally filter by `?projectId=`.
+ *
+ * @param c - Hono context object containing tenant and optional project scope.
+ * @returns Effective `projectId` filter, or an authorization error when a scoped key requests another project.
+ */
+export function resolveQueryProjectId(
+  c: Context<Env>
+): { ok: true; projectId?: string } | { ok: false; error: string } {
+  const scopedProjectId = c.get('scopedProjectId');
+  const requested = c.req.query('projectId')?.trim() || undefined;
+
+  if (scopedProjectId) {
+    if (requested && requested !== scopedProjectId) {
+      return { ok: false, error: 'API key is not authorized for the requested projectId' };
+    }
+    return { ok: true, projectId: scopedProjectId };
+  }
+
+  return { ok: true, projectId: requested };
 }

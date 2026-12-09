@@ -3,6 +3,7 @@ CREATE TABLE "api_keys" (
 	"tenant_id" text NOT NULL,
 	"key_hash" text NOT NULL,
 	"name" text NOT NULL,
+	"project_id" text,
 	"revoked" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"last_used_at" timestamp with time zone,
@@ -34,6 +35,7 @@ CREATE TABLE "runs" (
 	"raw_test_run_name" text,
 	"executor_name" text,
 	"executor_email" text,
+	"project_id" text NOT NULL,
 	"project_name" text NOT NULL,
 	"started_at" timestamp with time zone NOT NULL,
 	"ended_at" timestamp with time zone NOT NULL,
@@ -110,10 +112,12 @@ ALTER TABLE "test_cases" ADD CONSTRAINT "test_cases_tenant_id_tenants_id_fk" FOR
 ALTER TABLE "test_details" ADD CONSTRAINT "test_details_test_id_test_cases_id_fk" FOREIGN KEY ("test_id") REFERENCES "public"."test_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_api_keys_tenant" ON "api_keys" USING btree ("tenant_id");--> statement-breakpoint
 CREATE INDEX "idx_api_keys_hash" ON "api_keys" USING btree ("key_hash");--> statement-breakpoint
+CREATE INDEX "idx_api_keys_project" ON "api_keys" USING btree ("tenant_id","project_id");--> statement-breakpoint
 CREATE INDEX "idx_attachments_run" ON "attachments" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "idx_attachments_test" ON "attachments" USING btree ("test_id");--> statement-breakpoint
 CREATE INDEX "idx_runs_tenant_started" ON "runs" USING btree ("tenant_id","started_at");--> statement-breakpoint
 CREATE INDEX "idx_runs_project" ON "runs" USING btree ("tenant_id","project_name");--> statement-breakpoint
+CREATE INDEX "idx_runs_project_id" ON "runs" USING btree ("tenant_id","project_id","started_at");--> statement-breakpoint
 CREATE INDEX "idx_test_cases_run" ON "test_cases" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "idx_test_cases_tenant_run" ON "test_cases" USING btree ("tenant_id","run_id");--> statement-breakpoint
 CREATE INDEX "idx_test_cases_tenant_file" ON "test_cases" USING btree ("tenant_id","file");--> statement-breakpoint

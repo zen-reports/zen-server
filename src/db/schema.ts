@@ -32,6 +32,7 @@ export const apiKeys = pgTable(
       .references(() => tenants.id, { onDelete: 'cascade' }),
     keyHash: text('key_hash').notNull().unique(),
     name: text('name').notNull(),
+    projectId: text('project_id'),
     revoked: boolean('revoked').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
@@ -39,6 +40,7 @@ export const apiKeys = pgTable(
   (table) => [
     index('idx_api_keys_tenant').on(table.tenantId),
     index('idx_api_keys_hash').on(table.keyHash),
+    index('idx_api_keys_project').on(table.tenantId, table.projectId),
   ]
 );
 
@@ -56,6 +58,7 @@ export const runs = pgTable(
     rawTestRunName: text('raw_test_run_name'),
     executorName: text('executor_name'),
     executorEmail: text('executor_email'),
+    projectId: text('project_id').notNull(),
     projectName: text('project_name').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     endedAt: timestamp('ended_at', { withTimezone: true }).notNull(),
@@ -87,6 +90,7 @@ export const runs = pgTable(
   (table) => [
     index('idx_runs_tenant_started').on(table.tenantId, table.startedAt),
     index('idx_runs_project').on(table.tenantId, table.projectName),
+    index('idx_runs_project_id').on(table.tenantId, table.projectId, table.startedAt),
   ]
 );
 

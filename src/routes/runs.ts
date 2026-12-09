@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import path from 'node:path';
 import { db } from '../db/index.js';
 import { attachments, runs, testCases, testDetails } from '../db/schema.js';
+import { resolveQueryProjectId } from '../services/auth.js';
 import {
   BUCKET_NAME,
   getPresignedDownloadUrl,
@@ -111,13 +112,22 @@ async function resolveRunName(
  */
 runsRouter.get('/', async (c) => {
   const tenantId = c.get('tenantId');
+  const projectFilter = resolveQueryProjectId(c);
+  if (!projectFilter.ok) {
+    return c.json({ error: projectFilter.error }, 403);
+  }
+
   const page = parsePositiveInt(c.req.query('page'), 1);
   const limit = parsePositiveInt(c.req.query('limit'), 20, 100);
   const offset = (page - 1) * limit;
 
+  const whereClause = projectFilter.projectId
+    ? and(eq(runs.tenantId, tenantId), eq(runs.projectId, projectFilter.projectId))
+    : eq(runs.tenantId, tenantId);
+
   const [tenantRuns, [countResult]] = await Promise.all([
     db.query.runs.findMany({
-      where: eq(runs.tenantId, tenantId),
+      where: whereClause,
       orderBy: [desc(runs.startedAt)],
       limit,
       offset,
@@ -125,7 +135,7 @@ runsRouter.get('/', async (c) => {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(runs)
-      .where(eq(runs.tenantId, tenantId)),
+      .where(whereClause),
   ]);
 
   const total = countResult?.count ?? 0;
@@ -184,6 +194,7 @@ interface IncomingAttachment {
  */
 runsRouter.post('/', async (c) => {
   const tenantId = c.get('tenantId');
+  const scopedProjectId = c.get('scopedProjectId');
   const rawBody = await readJsonObject(c);
   if (!rawBody) {
     return c.json({ error: 'Request body must be a valid JSON object' }, 400);
@@ -195,6 +206,7 @@ runsRouter.post('/', async (c) => {
     rawTestRunName,
     executorName,
     executorEmail,
+    projectId,
     projectName,
     startedAt,
     endedAt,
@@ -245,6 +257,23 @@ runsRouter.post('/', async (c) => {
     return c.json({ error: 'testCases and attachments must be arrays' }, 400);
   }
 
+  const incomingProjectId =
+    typeof projectId === 'string' && projectId.trim() ? projectId.trim() : undefined;
+  const incomingProjectName =
+    typeof projectName === 'string' && projectName.trim() ? projectName.trim() : undefined;
+
+  if (scopedProjectId) {
+    if (!incomingProjectId) {
+      return c.json({ error: 'projectId is required when using a project-scoped API key' }, 400);
+    }
+    if (incomingProjectId !== scopedProjectId) {
+      return c.json({ error: 'API key is not authorized for the requested projectId' }, 403);
+    }
+  }
+
+  const resolvedProjectId = incomingProjectId ?? incomingProjectName ?? 'Default';
+  const resolvedProjectName = incomingProjectName ?? incomingProjectId ?? 'Default';
+
   const incomingTestCases = rawTestCases as IncomingTestCase[];
   const incomingAttachments = rawAttachments as IncomingAttachment[];
 
@@ -266,7 +295,8 @@ runsRouter.post('/', async (c) => {
       rawTestRunName: typeof rawTestRunName === 'string' && rawTestRunName ? rawTestRunName : null,
       executorName: typeof executorName === 'string' && executorName ? executorName : null,
       executorEmail: typeof executorEmail === 'string' && executorEmail ? executorEmail : null,
-      projectName: typeof projectName === 'string' && projectName ? projectName : 'Default',
+      projectId: resolvedProjectId,
+      projectName: resolvedProjectName,
       startedAt: startedAtDate,
       endedAt: endedAtDate,
       runDurationMs: Number(runDurationMs) || 0,
@@ -420,6 +450,7 @@ runsRouter.post('/', async (c) => {
  */
 runsRouter.get('/:runId', async (c) => {
   const tenantId = c.get('tenantId');
+  const scopedProjectId = c.get('scopedProjectId');
   const runId = c.req.param('runId');
 
   const run = await db.query.runs.findFirst({
@@ -428,6 +459,10 @@ runsRouter.get('/:runId', async (c) => {
 
   if (!run) {
     return c.json({ error: 'Run not found' }, 404);
+  }
+
+  if (scopedProjectId && run.projectId !== scopedProjectId) {
+    return c.json({ error: 'API key is not authorized for this project' }, 403);
   }
 
   const [runTestCases, runAttachments] = await Promise.all([
@@ -451,16 +486,34 @@ runsRouter.get('/:runId', async (c) => {
  */
 runsRouter.get('/:runId/tests/:testId', async (c) => {
   const tenantId = c.get('tenantId');
+  const scopedProjectId = c.get('scopedProjectId');
   const runId = c.req.param('runId');
   const testId = c.req.param('testId');
 
-  const testCase = await db.query.testCases.findFirst({
-    where: and(
-      eq(testCases.id, testId),
-      eq(testCases.runId, runId),
-      eq(testCases.tenantId, tenantId)
-    ),
-  });
+  const [run, testCase] = await Promise.all([
+    scopedProjectId
+      ? db.query.runs.findFirst({
+          where: and(eq(runs.id, runId), eq(runs.tenantId, tenantId)),
+          columns: { projectId: true },
+        })
+      : Promise.resolve(undefined),
+    db.query.testCases.findFirst({
+      where: and(
+        eq(testCases.id, testId),
+        eq(testCases.runId, runId),
+        eq(testCases.tenantId, tenantId)
+      ),
+    }),
+  ]);
+
+  if (scopedProjectId) {
+    if (!run) {
+      return c.json({ error: 'Run not found' }, 404);
+    }
+    if (run.projectId !== scopedProjectId) {
+      return c.json({ error: 'API key is not authorized for this project' }, 403);
+    }
+  }
 
   if (!testCase) {
     return c.json({ error: 'Test case not found' }, 404);
@@ -509,12 +562,28 @@ runsRouter.get('/:runId/tests/:testId', async (c) => {
  */
 runsRouter.post('/:runId/attachments/presign', async (c) => {
   const tenantId = c.get('tenantId');
+  const scopedProjectId = c.get('scopedProjectId');
   const runId = c.req.param('runId');
   const rawBody = await readJsonObject(c);
   if (!rawBody) {
     return c.json({ error: 'Request body must be a valid JSON object' }, 400);
   }
-  const { fileName, contentType } = rawBody;
+  const { fileName, contentType, projectId } = rawBody;
+
+  if (scopedProjectId) {
+    const incomingProjectId =
+      typeof projectId === 'string' && projectId.trim() ? projectId.trim() : undefined;
+    if (incomingProjectId && incomingProjectId !== scopedProjectId) {
+      return c.json({ error: 'API key is not authorized for the requested projectId' }, 403);
+    }
+    const existingRun = await db.query.runs.findFirst({
+      where: and(eq(runs.id, runId), eq(runs.tenantId, tenantId)),
+      columns: { projectId: true },
+    });
+    if (existingRun && existingRun.projectId !== scopedProjectId) {
+      return c.json({ error: 'API key is not authorized for this project' }, 403);
+    }
+  }
 
   if (
     typeof fileName !== 'string' ||

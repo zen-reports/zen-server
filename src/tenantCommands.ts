@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { db, sql } from './db/index.js';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { tenants, apiKeys } from './db/schema.js';
 import { hashApiKey } from './services/auth.js';
 
 export const TENANT_USAGE = `Tenant commands:
-  zs tenant create <name> [--id <tenantId>] [--key <plaintext>] [--key-env <VAR>] [--key-name <name>]
-      Create a tenant with one API key. The plaintext key is printed exactly once.
+  zs tenant create <name> [--id <tenantId>] [--project <projectId>] [--key <plaintext>] [--key-env <VAR>] [--key-name <name>]
+      Create a tenant with one API key (org-wide by default, or scoped with --project).
+      The plaintext key is printed exactly once.
       The key is taken from --key, from the environment variable named by --key-env,
       or generated if neither is given. Prefer --key-env over --key: command-line
       values are visible in process listings and shell history. Self-supplied keys
@@ -14,13 +15,26 @@ export const TENANT_USAGE = `Tenant commands:
   zs tenant list [<name>]
       List tenants and their API keys (optionally filtered by tenant name).
   zs tenant revoke <keyId>
-      Revoke an API key by its key id.
+      Revoke an API key by its key id (alias for \`zs key revoke\`).
   zs tenant help
       Show this help.
 
 Environment:
   DATABASE_URL - Postgres connection string for the environment to provision.
                  Defaults to the same local development database as the server.
+`;
+
+export const KEY_USAGE = `Key commands:
+  zs key create --tenant <tenantId> [--project <projectId>] [--name <name>] [--key <plaintext>] [--key-env <VAR>]
+      Create an API key for an existing tenant.
+      Omit --project for an org-wide key, or pass --project <projectId> for a project-scoped key.
+      The plaintext key is printed exactly once.
+  zs key list [--tenant <tenantId>] [--project <projectId>]
+      List API keys and their project scope.
+  zs key revoke <keyId>
+      Revoke an API key by its key id.
+  zs key help
+      Show this help.
 `;
 
 function slugify(name: string): string {
@@ -35,6 +49,118 @@ function generateApiKey(): string {
   return `zr_live_${crypto.randomBytes(32).toString('base64url')}`;
 }
 
+/**
+ * Resolves a plaintext API key from `--key`, `--key-env`, or random generation.
+ *
+ * @param key - Explicit plaintext key from `--key`.
+ * @param keyEnv - Name of the environment variable holding the plaintext key.
+ * @returns Resolved plaintext API key.
+ */
+function resolveKeyPlaintext(key?: string, keyEnv?: string): string {
+  const envKey = keyEnv ? process.env[keyEnv] : undefined;
+  if (keyEnv && !envKey) {
+    throw new Error(`Environment variable "${keyEnv}" is not set.`);
+  }
+  return key || envKey || generateApiKey();
+}
+
+/**
+ * Formats an API key's project scope for CLI output.
+ *
+ * @param projectId - Bound project ID, or `null` for org-wide keys.
+ * @returns Human-readable scope badge.
+ */
+function formatKeyScope(projectId: string | null): string {
+  return projectId ? `[project: ${projectId}]` : '[org-wide]';
+}
+
+/**
+ * Parses `--flag value` pairs and optional single positional argument from CLI args.
+ *
+ * @param args - Raw CLI argument array.
+ * @param allowedFlags - Flag names expecting a non-empty string value.
+ * @param helpCmd - Help command shown in error messages (e.g. `zs key help`).
+ * @param allowPositional - Whether a single positional argument is permitted.
+ * @returns Parsed flag map and optional positional argument.
+ */
+function parseCliArgs(
+  args: string[],
+  allowedFlags: readonly string[],
+  helpCmd: string,
+  allowPositional = false
+): { flags: Record<string, string>; positional?: string } {
+  const flags: Record<string, string> = {};
+  let positional: string | undefined;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (allowedFlags.includes(arg)) {
+      const rawValue = args[i + 1];
+      if (rawValue === undefined) {
+        throw new Error(`Missing value for ${arg}. Run \`${helpCmd}\`.`);
+      }
+      const trimmed = rawValue.trim();
+      if (!trimmed) {
+        throw new Error(`Value for ${arg} cannot be empty. Run \`${helpCmd}\`.`);
+      }
+      flags[arg] = trimmed;
+      i += 1;
+    } else if (allowPositional && !arg.startsWith('--') && !positional) {
+      positional = arg;
+    } else {
+      throw new Error(`Unexpected argument: ${arg}. Run \`${helpCmd}\`.`);
+    }
+  }
+
+  return { flags, positional };
+}
+
+/**
+ * Builds an `apiKeys` insert row for a tenant and plaintext key.
+ *
+ * @param tenantId - Owning tenant ID.
+ * @param plaintext - Plaintext API key to hash.
+ * @param name - Human-readable key label.
+ * @param projectId - Optional project scope (`null` for org-wide).
+ * @returns Row values ready for `db.insert(apiKeys)`.
+ */
+function buildNewApiKeyValues(
+  tenantId: string,
+  plaintext: string,
+  name: string,
+  projectId?: string
+) {
+  return {
+    id: `${tenantId}-key-${crypto.randomBytes(4).toString('hex')}`,
+    tenantId,
+    keyHash: hashApiKey(plaintext),
+    name,
+    projectId: projectId ?? null,
+  };
+}
+
+/**
+ * Prints created tenant + API key details and the one-time plaintext key.
+ *
+ * @param prefix - Log prefix (`tenant` or `key`).
+ * @param tenant - Tenant summary.
+ * @param apiKey - Created API key summary.
+ * @param plaintext - One-time plaintext key.
+ */
+function printCreatedKeyDetails(
+  prefix: string,
+  tenant: { id: string; name: string },
+  apiKey: { id: string; name: string; projectId: string | null },
+  plaintext: string
+): void {
+  console.log(`[${prefix}]   Tenant:  ${tenant.id} (${tenant.name})`);
+  console.log(
+    `[${prefix}]   Key:     ${apiKey.id} (${apiKey.name}) ${formatKeyScope(apiKey.projectId)}`
+  );
+  console.log(`[${prefix}]   Plaintext API key (shown once — store it somewhere safe):`);
+  console.log(`[${prefix}]   ${plaintext}`);
+}
+
 function isUniqueViolation(err: unknown): boolean {
   return (
     typeof err === 'object' &&
@@ -45,45 +171,19 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 async function createTenant(args: string[]): Promise<void> {
-  let name: string | undefined;
-  let id: string | undefined;
-  let key: string | undefined;
-  let keyEnv: string | undefined;
-  let keyName = 'Primary API Key';
-
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--id' || arg === '--key' || arg === '--key-env' || arg === '--key-name') {
-      const value = args[i + 1];
-      if (value === undefined) {
-        throw new Error(`Missing value for ${arg}. Run \`zs tenant help\`.`);
-      }
-      if (arg === '--id') {
-        id = value;
-      } else if (arg === '--key') {
-        key = value;
-      } else if (arg === '--key-env') {
-        keyEnv = value;
-      } else {
-        keyName = value;
-      }
-      i += 1; // skip the flag's value token
-    } else if (!name) {
-      name = arg;
-    } else {
-      throw new Error(`Unexpected argument: ${arg}. Run \`zs tenant help\`.`);
-    }
-  }
+  const { flags, positional: name } = parseCliArgs(
+    args,
+    ['--id', '--project', '--key', '--key-env', '--key-name'],
+    'zs tenant help',
+    true
+  );
   if (!name) {
     throw new Error('Missing tenant name. Run `zs tenant help`.');
   }
-  id = id || slugify(name);
-
-  const envKey = keyEnv ? process.env[keyEnv] : undefined;
-  if (keyEnv && !envKey) {
-    throw new Error(`Environment variable "${keyEnv}" is not set.`);
-  }
-  const plaintext = key || envKey || generateApiKey();
+  const id = flags['--id'] || slugify(name);
+  const projectId = flags['--project'];
+  const keyName = flags['--key-name'] || 'Primary API Key';
+  const plaintext = resolveKeyPlaintext(flags['--key'], flags['--key-env']);
 
   const { tenant, apiKey } = await db.transaction(async (tx) => {
     const createdTenant = await tx
@@ -100,23 +200,20 @@ async function createTenant(args: string[]): Promise<void> {
 
     const createdKey = await tx
       .insert(apiKeys)
-      .values({
-        id: `${createdTenant.id}-key-${crypto.randomBytes(4).toString('hex')}`,
-        tenantId: createdTenant.id,
-        keyHash: hashApiKey(plaintext),
-        name: keyName,
+      .values(buildNewApiKeyValues(createdTenant.id, plaintext, keyName, projectId))
+      .returning({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        projectId: apiKeys.projectId,
+        createdAt: apiKeys.createdAt,
       })
-      .returning({ id: apiKeys.id, name: apiKeys.name, createdAt: apiKeys.createdAt })
       .then((rows) => rows[0]);
 
     return { tenant: createdTenant, apiKey: createdKey };
   });
 
   console.log('[tenant] Tenant created.');
-  console.log(`[tenant]   Tenant:  ${tenant.id} (${tenant.name})`);
-  console.log(`[tenant]   Key:     ${apiKey.id} (${apiKey.name})`);
-  console.log('[tenant]   Plaintext API key (shown once — store it somewhere safe):');
-  console.log(`[tenant]   ${plaintext}`);
+  printCreatedKeyDetails('tenant', tenant, apiKey, plaintext);
 }
 
 async function listTenants(args: string[]): Promise<void> {
@@ -148,16 +245,16 @@ async function listTenants(args: string[]): Promise<void> {
     }
     for (const key of keys) {
       console.log(
-        `[tenant]   Key:     ${key.id} (${key.name})${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
+        `[tenant]   Key:     ${key.id} (${key.name}) ${formatKeyScope(key.projectId)}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
       );
     }
   }
 }
 
-async function revokeKey(args: string[]): Promise<void> {
+async function revokeKey(args: string[], prefix = 'tenant'): Promise<void> {
   const keyId = args[0];
   if (!keyId || args.length > 1) {
-    throw new Error('Usage: zs tenant revoke <keyId>');
+    throw new Error(`Usage: zs ${prefix} revoke <keyId>`);
   }
   const updated = await db
     .update(apiKeys)
@@ -167,7 +264,106 @@ async function revokeKey(args: string[]): Promise<void> {
   if (updated.length === 0) {
     throw new Error(`No API key found with id "${keyId}".`);
   }
-  console.log(`[tenant] API key ${updated[0].id} revoked.`);
+  console.log(`[${prefix}] API key ${updated[0].id} revoked.`);
+}
+
+/**
+ * Creates an org-wide or project-scoped API key for an existing tenant.
+ *
+ * @param args - CLI arguments following `zs key create`.
+ */
+async function createKey(args: string[]): Promise<void> {
+  const { flags } = parseCliArgs(
+    args,
+    ['--tenant', '--project', '--name', '--key', '--key-env'],
+    'zs key help'
+  );
+  const tenantId = flags['--tenant'];
+  if (!tenantId) {
+    throw new Error('Missing required --tenant <tenantId>. Run `zs key help`.');
+  }
+
+  const tenant = await db.query.tenants.findFirst({
+    where: eq(tenants.id, tenantId),
+  });
+  if (!tenant) {
+    throw new Error(`Tenant "${tenantId}" not found.`);
+  }
+
+  const projectId = flags['--project'];
+  const plaintext = resolveKeyPlaintext(flags['--key'], flags['--key-env']);
+  const resolvedName = flags['--name'] || (projectId ? `${projectId} API Key` : 'Org-wide API Key');
+
+  const [createdKey] = await db
+    .insert(apiKeys)
+    .values(buildNewApiKeyValues(tenant.id, plaintext, resolvedName, projectId))
+    .returning({
+      id: apiKeys.id,
+      name: apiKeys.name,
+      projectId: apiKeys.projectId,
+    });
+
+  console.log('[key] API key created.');
+  printCreatedKeyDetails('key', tenant, createdKey, plaintext);
+}
+
+/**
+ * Lists API keys, optionally filtered by `--tenant` and/or `--project`.
+ *
+ * @param args - CLI arguments following `zs key list`.
+ */
+async function listKeys(args: string[]): Promise<void> {
+  const { flags } = parseCliArgs(args, ['--tenant', '--project'], 'zs key help');
+  const tenantId = flags['--tenant'];
+  const projectId = flags['--project'];
+
+  const conditions = [];
+  if (tenantId) conditions.push(eq(apiKeys.tenantId, tenantId));
+  if (projectId) conditions.push(eq(apiKeys.projectId, projectId));
+
+  const keys = await db.query.apiKeys.findMany({
+    where: conditions.length > 0 ? and(...conditions) : undefined,
+  });
+
+  if (keys.length === 0) {
+    console.log('[key] No API keys found.');
+    return;
+  }
+
+  for (const key of keys) {
+    console.log(
+      `[key] ${key.id} | tenant=${key.tenantId} | ${formatKeyScope(key.projectId)} | ${key.name}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
+    );
+  }
+}
+
+/**
+ * Dispatches a `key` subcommand (create | list | revoke | help).
+ * Closes the shared Postgres pool when done.
+ */
+export async function runKeyCommand(args: string[]): Promise<void> {
+  const [sub, ...rest] = args;
+  try {
+    switch (sub) {
+      case 'create':
+        await createKey(rest);
+        break;
+      case 'list':
+        await listKeys(rest);
+        break;
+      case 'revoke':
+        await revokeKey(rest, 'key');
+        break;
+      case 'help':
+      case undefined:
+        console.log(KEY_USAGE);
+        break;
+      default:
+        throw new Error(`Unknown key command: ${sub}. Run \`zs key help\`.`);
+    }
+  } finally {
+    await sql.end();
+  }
 }
 
 /**

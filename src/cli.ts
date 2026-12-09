@@ -6,10 +6,11 @@
  *   zs serve            Start the ingestion/reporting server (default).
  *   zs migrate          Apply pending DB migrations without starting the server.
  *   zs tenant <cmd>     Provision tenants and API keys directly against the database.
+ *   zs key <cmd>        Manage org-wide and project-scoped API keys.
  *   zs help             Show usage.
  */
 import { runMigrations } from './db/migrate.js';
-import { runTenantCommand, TENANT_USAGE } from './tenantCommands.js';
+import { KEY_USAGE, runKeyCommand, runTenantCommand, TENANT_USAGE } from './tenantCommands.js';
 
 const USAGE = `Usage: zs [command]
 
@@ -19,6 +20,9 @@ Commands:
   tenant create <name> [...]  Create a tenant with one API key.
   tenant list [<name>]        List tenants and their API keys.
   tenant revoke <keyId>       Revoke an API key by its key id.
+  key create [...]            Create an org-wide or project-scoped API key.
+  key list [...]              List API keys and their project scope.
+  key revoke <keyId>          Revoke an API key by its key id.
   help                        Show this help.
 
 Environment:
@@ -27,7 +31,7 @@ Environment:
   PORT              HTTP port for the server (default 3000).
   NODE_ENV          Set to "production" to skip the default dev tenant bootstrap.
 
-Run \`zs tenant help\` for full tenant command options.
+Run \`zs tenant help\` or \`zs key help\` for full command options.
 `;
 
 async function main(): Promise<void> {
@@ -45,10 +49,15 @@ async function main(): Promise<void> {
     case 'tenant':
       await runTenantCommand(args);
       return;
+    case 'key':
+      await runKeyCommand(args);
+      return;
     case 'help':
       console.log(USAGE);
       console.log();
       console.log(TENANT_USAGE);
+      console.log();
+      console.log(KEY_USAGE);
       return;
     default:
       throw new Error(`Unknown command: ${command}. Run \`zs help\`.`);

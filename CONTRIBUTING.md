@@ -59,6 +59,14 @@ Conventions:
 
 ---
 
+## Committing
+
+Use conventional commit messages with a clear scope (`feat(startup): ...`, `fix(storage): ...`, `test: ...`, `docs: ...`) and a body explaining what changed and why.
+
+Keep commits focused, and keep every commit green. When a change spans source and test boundaries, prefer a single cohesive commit so the full check suite (including the coverage thresholds) passes at every commit. Split into sequential commits (source first, tests after) only when each intermediate commit still passes all checks.
+
+---
+
 ## Local Storage Emulators
 
 ### 1. S3-Compatible (MinIO)

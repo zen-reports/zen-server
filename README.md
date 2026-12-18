@@ -114,7 +114,7 @@ npm start
 
 `npm start` loads `.env` when it exists (real environment variables take precedence). Deployed servers receive configuration from the platform environment instead.
 
-On startup the server verifies its configuration, database, and storage — and, in production, that at least one API key exists — printing a clear error and exiting if any check fails.
+On startup the server verifies its configuration, database, and storage — and, in production, that at least one API key exists. Transient connection failures are retried a few times; if any check still fails, the server prints a clear error and exits.
 
 Upon initial startup in development mode, the server automatically bootstraps a default development tenant:
 

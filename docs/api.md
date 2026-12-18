@@ -131,7 +131,7 @@ The server reads configuration from environment variables or standard defaults:
 
 Clone and run from the dedicated [`zen-server`](https://github.com/zen-reports/zen-server) repository:
 
-On startup the server validates its configuration and dependencies before serving: it requires `DATABASE_URL`, verifies the database is reachable, confirms the storage backend is usable (creating the bucket/container if missing), and — in production — checks that at least one active API key exists. If any check fails, it prints a clear per-service error and exits instead of starting in a broken state.
+On startup the server validates its configuration and dependencies before serving: it requires `DATABASE_URL`, verifies the database is reachable, confirms the storage backend is usable (creating the bucket/container if missing), and — in production — checks that at least one active API key exists. Transient connection failures are retried a few times with a short delay between attempts, while permanent failures (bad credentials, a missing database) fail immediately; each attempt is bounded by a timeout. If any check fails, it prints a clear per-service error and exits instead of starting in a broken state.
 
 ### 1. Database Migrations
 

@@ -61,7 +61,7 @@ flowchart LR
 
 ## Prerequisites
 
-- **Node.js**: `>= 22.5.0` (LTS 22, 24, or 26 recommended)
+- **Node.js**: `>= 22.12.0` (LTS 22, 24, or 26 recommended)
 - **PostgreSQL**: `>= 14`
 - **Object Storage**: AWS S3, Google Cloud Storage, Azure Blob Storage, or local S3-compatible service (e.g. MinIO).
 
@@ -189,6 +189,12 @@ See the full API specification in [docs/api.md](docs/api.md):
 - `GET /api/v1/runs/:runId`: Fetch run summary and lightweight test cases.
 - `GET /api/v1/runs/:runId/tests/:testId`: Lazy-load execution details and presigned attachment URLs for a single test.
 - `POST /api/v1/runs/:runId/attachments/presign`: Request presigned upload URL for direct attachment upload.
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local development setup (including object-storage emulators), the unit test suite (`npm test`, `npm run test:coverage`), and the required checks. Continuous integration runs typecheck and the tests on every push to `main` and on pull requests.
 
 ---
 

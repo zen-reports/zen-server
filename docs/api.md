@@ -440,7 +440,7 @@ Retrieves run summary metrics, lightweight test cases, and attachment records fo
 
 #### `GET /api/v1/history`
 
-Returns an aggregated `HistoryData` payload for the authenticated tenant, including recent runs (ordered oldest-first) with `runner`, `runner_version`, `project_durations`, and `step_categories`, plus `flaky`, `regressions`, `slowest`, and `files` summaries.
+Returns an aggregated `HistoryData` payload for the authenticated tenant, including recent runs (ordered oldest-first) with `project_id`, `runner`, `runner_version`, `project_durations`, and `step_categories`, plus `flaky`, `regressions`, `slowest`, and `files` summaries.
 
 **Query Parameters**:
 
@@ -459,6 +459,7 @@ Returns an aggregated `HistoryData` payload for the authenticated tenant, includ
     {
       "run_id": "2026-11-04T17-00-00__unit-tests",
       "run_name": "Unit Tests Run #1",
+      "project_id": "core-api",
       "started_at": "2026-11-04T17:00:00.000Z",
       "ended_at": "2026-11-04T17:01:30.000Z",
       "run_duration_ms": 90000,

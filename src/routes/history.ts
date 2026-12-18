@@ -19,6 +19,11 @@ function computePassRate(total: number, passed: number, flaky: number): number |
   if (total <= 0) return null;
   return Math.min(100, Math.round(((passed + flaky) / total) * 100));
 }
+/**
+ * GET /api/v1/history - Aggregated history data for the tenant, including
+ * recent runs (oldest-first) with `project_id`, project durations, and step
+ * categories, plus flaky, regressions, slowest, and files summaries.
+ */
 
 historyRouter.get('/', async (c) => {
   const tenantId = c.get('tenantId');
@@ -36,6 +41,7 @@ historyRouter.get('/', async (c) => {
     .select({
       id: runs.id,
       runName: runs.runName,
+      projectId: runs.projectId,
       startedAt: runs.startedAt,
       endedAt: runs.endedAt,
       runDurationMs: runs.runDurationMs,
@@ -265,6 +271,7 @@ historyRouter.get('/', async (c) => {
   const mappedRuns = orderedRuns.map((r) => ({
     run_id: r.id,
     run_name: r.runName,
+    project_id: r.projectId,
     started_at: r.startedAt.toISOString(),
     ended_at: r.endedAt.toISOString(),
     run_duration_ms: r.runDurationMs,

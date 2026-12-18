@@ -185,7 +185,7 @@ See the full API specification in [docs/api.md](docs/api.md):
 - `POST /api/v1/runs`: Ingest completed test run metadata and test cases.
 - `GET /api/v1/runs`: Paginated run listing for the authenticated tenant (supports `?projectId=...`, `?executionEnvironment=...`, `?testEnvironment=...`, and project-scoped API keys).
 - `GET /api/v1/projects`: Project directory summary (`projectId`, `projectName`, `runCount`, `lastRunAt`, `lastRunStatus`) for the authenticated tenant/scope.
-- `GET /api/v1/history?windowSize=50`: Aggregated `HistoryData` payload (supports `?projectId=...`, `?executionEnvironment=...`, `?testEnvironment=...`; runs with project durations and step categories, plus flaky, regressions, slowest, and files).
+- `GET /api/v1/history?windowSize=50`: Aggregated `HistoryData` payload (supports `?projectId=...`, `?executionEnvironment=...`, `?testEnvironment=...`; runs with `project_id`, project durations, and step categories, plus flaky, regressions, slowest, and files).
 - `GET /api/v1/runs/:runId`: Fetch run summary and lightweight test cases.
 - `GET /api/v1/runs/:runId/tests/:testId`: Lazy-load execution details and presigned attachment URLs for a single test.
 - `POST /api/v1/runs/:runId/attachments/presign`: Request presigned upload URL for direct attachment upload.

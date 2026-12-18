@@ -42,7 +42,7 @@ const RETRY_DELAY_MS = 2000;
  * @param url - Connection string, e.g. a Postgres URL.
  * @returns Connection string with the username and password replaced by `***`.
  */
-function maskConnectionString(url: string): string {
+export function maskConnectionString(url: string): string {
   try {
     const parsed = new URL(url);
     if (parsed.username) parsed.username = '***';
@@ -65,7 +65,7 @@ function maskConnectionString(url: string): string {
  * @param errorMessage - Message prefix for the error thrown after the last attempt.
  * @returns The resolved value of `fn`.
  */
-async function withRetry<T>(
+export async function withRetry<T>(
   fn: () => Promise<T>,
   retries: number,
   delayMs: number,
@@ -100,7 +100,7 @@ async function withRetry<T>(
  * @param err - Unknown error value from a failed attempt.
  * @returns Whether another attempt could plausibly succeed.
  */
-function isTransientError(err: unknown): boolean {
+export function isTransientError(err: unknown): boolean {
   return classifyConnectionError(err).transient;
 }
 
@@ -116,7 +116,7 @@ function isTransientError(err: unknown): boolean {
  * @param message - Error message used when the timeout wins.
  * @returns The resolved value of the operation.
  */
-async function withTimeout<T>(
+export async function withTimeout<T>(
   operation: (signal: AbortSignal) => Promise<T>,
   ms: number,
   message: string
@@ -233,7 +233,7 @@ const CONNECTION_ERROR_RULES: ConnectionErrorRule[] = [
  * @param err - Unknown error value from a failed connection attempt.
  * @returns The concise description and whether retrying could plausibly succeed.
  */
-function classifyConnectionError(err: unknown): { description: string; transient: boolean } {
+export function classifyConnectionError(err: unknown): { description: string; transient: boolean } {
   const text = collectErrorText(err);
   for (const { pattern, description, transient } of CONNECTION_ERROR_RULES) {
     if (pattern.test(text)) return { description, transient };
@@ -247,7 +247,7 @@ function classifyConnectionError(err: unknown): { description: string; transient
  * @param err - Unknown error value from a failed connection attempt.
  * @returns Short description suitable for console output.
  */
-function describeConnectionError(err: unknown): string {
+export function describeConnectionError(err: unknown): string {
   return classifyConnectionError(err).description;
 }
 

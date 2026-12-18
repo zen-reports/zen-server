@@ -124,25 +124,31 @@ export class S3StorageProvider implements BlobStorageProvider {
   readonly bucketOrContainerName: string;
   private readonly client: S3Client;
 
-  constructor() {
+  /**
+   * @param client - Optional pre-configured S3 client; built from environment
+   * configuration when omitted.
+   */
+  constructor(client?: S3Client) {
     this.bucketOrContainerName = process.env.S3_BUCKET || 'zen-reports';
     const endpoint = process.env.S3_ENDPOINT;
     const region = process.env.AWS_REGION || 'us-east-1';
     const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
     const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 
-    this.client = new S3Client({
-      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
-      region,
-      ...(accessKeyId && secretAccessKey
-        ? {
-            credentials: {
-              accessKeyId,
-              secretAccessKey,
-            },
-          }
-        : {}),
-    });
+    this.client =
+      client ??
+      new S3Client({
+        ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+        region,
+        ...(accessKeyId && secretAccessKey
+          ? {
+              credentials: {
+                accessKeyId,
+                secretAccessKey,
+              },
+            }
+          : {}),
+      });
   }
 
   /**
@@ -267,7 +273,11 @@ export class GcpStorageProvider implements BlobStorageProvider {
   private readonly storage: GoogleCloudStorage;
   private readonly emulatorHost?: string;
 
-  constructor() {
+  /**
+   * @param storage - Optional pre-configured Google Cloud Storage client; built
+   * from environment configuration when omitted.
+   */
+  constructor(storage?: GoogleCloudStorage) {
     this.bucketOrContainerName =
       process.env.GCS_BUCKET || process.env.GCP_STORAGE_BUCKET || 'zen-reports';
 
@@ -275,12 +285,14 @@ export class GcpStorageProvider implements BlobStorageProvider {
     const keyFilename = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     this.emulatorHost = process.env.STORAGE_EMULATOR_HOST?.replace(/\/+$/, '');
 
-    this.storage = new GoogleCloudStorage({
-      projectId: projectId || undefined,
-      ...(this.emulatorHost
-        ? { apiEndpoint: this.emulatorHost }
-        : { keyFilename: keyFilename || undefined }),
-    });
+    this.storage =
+      storage ??
+      new GoogleCloudStorage({
+        projectId: projectId || undefined,
+        ...(this.emulatorHost
+          ? { apiEndpoint: this.emulatorHost }
+          : { keyFilename: keyFilename || undefined }),
+      });
   }
 
   /**
@@ -463,12 +475,17 @@ export class AzureStorageProvider implements BlobStorageProvider {
   private readonly accountKey: string;
   private readonly serviceUrl: string;
 
-  constructor() {
+  /**
+   * @param client - Optional pre-configured Blob service client; built lazily
+   * from environment configuration when omitted.
+   */
+  constructor(client?: BlobServiceClient) {
     this.bucketOrContainerName =
       process.env.AZURE_STORAGE_CONTAINER || process.env.AZURE_CONTAINER_NAME || 'zen-reports';
     this.accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME || '';
     this.accountKey = process.env.AZURE_STORAGE_ACCOUNT_KEY || '';
     this.connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
+    this.client = client;
 
     if (this.connectionString) {
       if (!this.accountName) {

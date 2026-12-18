@@ -32,6 +32,33 @@ This guide covers setting up `zen-server` locally with container emulators for e
 
 ---
 
+## Unit Tests
+
+Tests use Node's built-in test runner (`node:test`) through `tsx`, so there are no test-framework dependencies. Test files live next to the code they cover (`src/**/*.test.ts`).
+
+```bash
+npm test               # run the full suite
+npm run test:coverage  # run with a coverage report
+```
+
+`test:coverage` enforces minimum line, branch, and function coverage thresholds and fails when they drop. The report covers production code only — database infrastructure (`src/db/**`) and test files are excluded.
+
+### Tests are required
+
+Every change that alters behavior must ship with tests:
+
+- **New features and bug fixes** need unit tests covering the added or fixed behavior.
+- **Refactors** must keep the existing suite green; add tests when refactoring logic that has none.
+- Run the full check suite before committing: `npm run typecheck`, `npm test`, `npm run lint`, `npm run spellcheck`, `npm run format:check`. The pre-commit hook additionally runs lint, spellcheck, and formatting on staged files.
+
+Conventions:
+
+- Keep unit tests free of real network and database access. Inject fakes through the storage provider constructors or mock the SDK boundary — see `src/services/storage.test.ts`.
+- Isolate environment variables: snapshot and restore every `process.env` key a test touches — see `src/preflight.test.ts`.
+- Prefer testing behavior over implementation: assert on returned values, thrown messages, and recorded calls.
+
+---
+
 ## Local Storage Emulators
 
 ### 1. S3-Compatible (MinIO)

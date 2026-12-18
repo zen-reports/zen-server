@@ -26,6 +26,7 @@
     "start": "node --env-file-if-exists=.env dist/src/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"src/db/**\" --test-coverage-exclude=\"src/**/*.test.ts\" --test-coverage-lines=85 --test-coverage-branches=85 --test-coverage-functions=70 \"src/**/*.test.ts\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:unused": "npx tsc --noEmit --noUnusedLocals --noUnusedParameters",

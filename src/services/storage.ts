@@ -312,6 +312,11 @@ export class GcpStorageProvider implements BlobStorageProvider {
    * Verifies the GCS backend is usable: credentials resolve and the bucket exists,
    * creating it if missing. Throws with a clear message on failure.
    *
+   * Against the GCS emulator (`STORAGE_EMULATOR_HOST`), the bucket check and
+   * creation go over plain HTTP instead of the SDK: `@google-cloud/storage`
+   * requires credentials even when pointed at an emulator, so the SDK path
+   * cannot be used there. Keep this branch covered by tests.
+   *
    * @returns Resolves when the bucket is verified or created.
    */
   async verifyUsable(): Promise<void> {

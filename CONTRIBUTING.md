@@ -49,7 +49,7 @@ Every change that alters behavior must ship with tests:
 
 - **New features and bug fixes** need unit tests covering the added or fixed behavior.
 - **Refactors** must keep the existing suite green; add tests when refactoring logic that has none.
-- Run the full check suite before committing: `npm run typecheck`, `npm test`, `npm run lint`, `npm run spellcheck`, `npm run format:check`. The pre-commit hook additionally runs lint, spellcheck, and formatting on staged files.
+- Run the full check suite before committing: `npm run typecheck`, `npm run lint`, `npm run spellcheck`, `npm run format:check`, then `npm test` — static checks first so the suite runs once against the final state. The pre-commit hook additionally runs lint, spellcheck, and formatting on staged files.
 
 Conventions:
 

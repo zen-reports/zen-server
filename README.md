@@ -112,6 +112,10 @@ npm run build
 npm start
 ```
 
+`npm start` loads `.env` when it exists (real environment variables take precedence). Deployed servers receive configuration from the platform environment instead.
+
+On startup the server verifies its configuration, database, and storage — and, in production, that at least one API key exists — printing a clear error and exiting if any check fails.
+
 Upon initial startup in development mode, the server automatically bootstraps a default development tenant:
 
 - **Tenant ID**: `default-tenant`

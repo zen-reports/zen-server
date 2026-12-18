@@ -90,11 +90,12 @@ The server reads configuration from environment variables or standard defaults:
 
 ### Common Settings
 
-| Variable           | Description                                 | Default                                                      |
-| :----------------- | :------------------------------------------ | :----------------------------------------------------------- |
-| `PORT`             | HTTP port the server listens on             | `3000`                                                       |
-| `DATABASE_URL`     | PostgreSQL connection string                | `postgresql://postgres:postgres@localhost:5432/zen_reporter` |
-| `STORAGE_PROVIDER` | Cloud storage driver (`s3`, `gcp`, `azure`) | `s3`                                                         |
+| Variable           | Description                                                                                 | Default       |
+| :----------------- | :------------------------------------------------------------------------------------------ | :------------ |
+| `PORT`             | HTTP port the server listens on                                                             | `3000`        |
+| `DATABASE_URL`     | PostgreSQL connection string (required)                                                     | `—`           |
+| `STORAGE_PROVIDER` | Cloud storage driver (`s3`, `gcp`, `azure`)                                                 | `s3`          |
+| `NODE_ENV`         | Set to `production` for production behavior (skips dev seeding; requires an active API key) | `development` |
 
 ### AWS S3 / S3-Compatible Settings (`STORAGE_PROVIDER=s3`)
 
@@ -130,6 +131,8 @@ The server reads configuration from environment variables or standard defaults:
 
 Clone and run from the dedicated [`zen-server`](https://github.com/zen-reports/zen-server) repository:
 
+On startup the server validates its configuration and dependencies before serving: it requires `DATABASE_URL`, verifies the database is reachable, confirms the storage backend is usable (creating the bucket/container if missing), and — in production — checks that at least one active API key exists. If any check fails, it prints a clear per-service error and exits instead of starting in a broken state.
+
 ### 1. Database Migrations
 
 Apply database schemas and migrations via Drizzle Kit:
@@ -154,6 +157,8 @@ npm run dev
 npm run build
 npm start
 ```
+
+`npm start` loads `.env` when it exists (real environment variables take precedence). Deployed servers receive configuration from the platform environment instead.
 
 ### 4. Tenant & Key Management CLI
 
@@ -217,7 +222,7 @@ The image's entrypoint is `zs`, so `docker run` with no arguments starts the ser
 Two deployment notes:
 
 - The image ships with `NODE_ENV=production` baked in, so the default development tenant bootstrap is **skipped** — run `docker run ... zen-server migrate` and `... zen-server tenant create "Name"` explicitly (override with `-e NODE_ENV=development` if you want the dev tenant inside the container).
-- The `DATABASE_URL` fallback (`postgresql://postgres:postgres@localhost:5432/zen_reporter`) refers to `localhost` _inside the container_ — always pass an explicit `-e DATABASE_URL` pointing at your database.
+- `DATABASE_URL` is required — the server refuses to start without it. Note that `localhost` _inside the container_ refers to the container itself, so always pass an explicit `-e DATABASE_URL` pointing at your database.
 
 To publish: push a git tag like `v1.0.0` — the GitHub Actions workflow (`.github/workflows/docker.yml`) builds the image and pushes it to `ghcr.io/zen-reports/zen-server:1.0.0` (plus a `1.0` minor tag). Pull it with `docker pull ghcr.io/zen-reports/zen-server:1.0.0`.
 
@@ -229,7 +234,7 @@ Upon startup (when `NODE_ENV` is not `production`), the server automatically boo
 - **Default Project ID**: `default-project` (override with `ZEN_DEV_PROJECT_ID`)
 - **Development Project API Key (scoped to `default-project`)**: `zr_live_dev_api_key_12345`
 - **Development Org Admin Key (org-wide, read-only)**: `zr_live_dev_admin_key_12345`
-- **S3 Bucket**: Initializes bucket `zen-reports` if not already present.
+- **Storage bucket/container**: Initializes the configured bucket/container if not already present.
 
 ---
 

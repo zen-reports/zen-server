@@ -20,10 +20,31 @@ export interface StoragePresignedUploadResult {
   headers?: Record<string, string>;
 }
 
+/**
+ * Network endpoint of a configured storage backend, used for startup reachability checks.
+ */
+export interface StorageEndpointInfo {
+  host: string;
+  port: number;
+  /** Base URL of the storage service, for human-readable diagnostics. */
+  display: string;
+}
+
 export interface BlobStorageProvider {
   readonly providerName: string;
   readonly bucketOrContainerName: string;
-  ensureContainerExists(): Promise<void>;
+  /** Resolves the network endpoint of the configured backend for startup checks. */
+  getEndpointInfo(): StorageEndpointInfo;
+  /**
+   * Verifies the backend is usable: credentials resolve and the bucket/container
+   * exists (creating it if missing). Throws with a clear message on failure.
+   */
+  verifyUsable(): Promise<void>;
+  /**
+   * Configures bucket/container CORS rules for browser uploads. Best-effort:
+   * failures are logged as warnings and never abort startup.
+   */
+  configureCors(): Promise<void>;
   getPresignedUploadUrl(
     key: string,
     contentType: string,
@@ -49,6 +70,50 @@ function resolveStorageCorsOrigins(): string[] {
       .filter(Boolean);
   }
   return process.env.NODE_ENV === 'production' ? [] : ['*'];
+}
+
+/**
+ * Extracts a readable message from an unknown error value.
+ *
+ * @param err - Unknown error value.
+ * @returns The error message, or the stringified value.
+ */
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Detects S3 "bucket does not exist" errors (404 / NoSuchBucket).
+ *
+ * @param err - Unknown error value from an S3 operation.
+ * @returns True when the error indicates the bucket is missing.
+ */
+function isS3BucketMissing(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null | undefined;
+  return (
+    e?.name === 'NotFound' || e?.name === 'NoSuchBucket' || e?.$metadata?.httpStatusCode === 404
+  );
+}
+
+/**
+ * Detects S3 "bucket already owned by you" errors (creation race).
+ *
+ * @param err - Unknown error value from an S3 operation.
+ * @returns True when the bucket exists and is owned by the current credentials.
+ */
+function isS3BucketAlreadyOwned(err: unknown): boolean {
+  return (err as { name?: string } | null | undefined)?.name === 'BucketAlreadyOwnedByYou';
+}
+
+/**
+ * Detects GCS "already exists" errors (creation race).
+ *
+ * @param err - Unknown error value from a GCS operation.
+ * @returns True when the bucket already exists.
+ */
+function isGcsAlreadyExists(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return code === 409 || /already exists/i.test(errorMessage(err));
 }
 
 /**
@@ -81,44 +146,77 @@ export class S3StorageProvider implements BlobStorageProvider {
   }
 
   /**
-   * Verifies that the S3 bucket exists, attempting creation if missing.
-   *
-   * @returns Resolves when check/creation completes.
+   * Resolves the network endpoint of the configured S3 service for startup reachability checks.
    */
-  async ensureContainerExists(): Promise<void> {
+  getEndpointInfo(): StorageEndpointInfo {
+    const base =
+      process.env.S3_ENDPOINT ||
+      `https://s3.${process.env.AWS_REGION || 'us-east-1'}.amazonaws.com`;
+    const url = new URL(base);
+    return {
+      host: url.hostname,
+      port: url.port ? parseInt(url.port, 10) : url.protocol === 'http:' ? 80 : 443,
+      display: base.replace(/\/+$/, ''),
+    };
+  }
+
+  /**
+   * Verifies the S3 backend is usable: credentials resolve and the bucket exists,
+   * creating it if missing. Throws with a clear message on failure.
+   *
+   * @returns Resolves when the bucket is verified or created.
+   */
+  async verifyUsable(): Promise<void> {
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucketOrContainerName }));
-    } catch {
-      console.log(`[zen-server] Creating S3 bucket: ${this.bucketOrContainerName}`);
-      try {
-        await this.client.send(new CreateBucketCommand({ Bucket: this.bucketOrContainerName }));
-      } catch (err) {
-        console.warn(`[zen-server] S3 Bucket init notice:`, (err as Error).message);
+      return;
+    } catch (err) {
+      if (!isS3BucketMissing(err)) {
+        throw new Error(
+          `S3 bucket "${this.bucketOrContainerName}" is inaccessible: ${errorMessage(err)}`,
+          { cause: err }
+        );
       }
     }
 
+    console.log(`[zen-server] Creating S3 bucket: ${this.bucketOrContainerName}`);
+    try {
+      await this.client.send(new CreateBucketCommand({ Bucket: this.bucketOrContainerName }));
+    } catch (err) {
+      if (isS3BucketAlreadyOwned(err)) return;
+      throw new Error(
+        `S3 bucket "${this.bucketOrContainerName}" is missing and could not be created: ${errorMessage(err)}`,
+        { cause: err }
+      );
+    }
+  }
+
+  /**
+   * Configures S3 bucket CORS rules for browser uploads. Best-effort: failures
+   * are logged as warnings and never abort startup.
+   */
+  async configureCors(): Promise<void> {
     const corsOrigins = resolveStorageCorsOrigins();
-    if (corsOrigins.length > 0) {
-      try {
-        await this.client.send(
-          new PutBucketCorsCommand({
-            Bucket: this.bucketOrContainerName,
-            CORSConfiguration: {
-              CORSRules: [
-                {
-                  AllowedOrigins: corsOrigins,
-                  AllowedMethods: ['GET', 'HEAD', 'PUT'],
-                  AllowedHeaders: ['*'],
-                  ExposeHeaders: ['ETag'],
-                  MaxAgeSeconds: 3600,
-                },
-              ],
-            },
-          })
-        );
-      } catch (err) {
-        console.warn(`[zen-server] S3 CORS init notice:`, (err as Error).message);
-      }
+    if (corsOrigins.length === 0) return;
+    try {
+      await this.client.send(
+        new PutBucketCorsCommand({
+          Bucket: this.bucketOrContainerName,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: corsOrigins,
+                AllowedMethods: ['GET', 'HEAD', 'PUT'],
+                AllowedHeaders: ['*'],
+                ExposeHeaders: ['ETag'],
+                MaxAgeSeconds: 3600,
+              },
+            ],
+          },
+        })
+      );
+    } catch (err) {
+      console.warn(`[zen-server] S3 CORS init notice:`, errorMessage(err));
     }
   }
 
@@ -186,51 +284,97 @@ export class GcpStorageProvider implements BlobStorageProvider {
   }
 
   /**
-   * Verifies that the GCS bucket exists, attempting creation if missing.
-   *
-   * @returns Resolves when check/creation completes.
+   * Resolves the network endpoint of the configured GCS service for startup reachability checks.
    */
-  async ensureContainerExists(): Promise<void> {
-    try {
-      if (this.emulatorHost) {
-        const checkRes = await fetch(
-          `${this.emulatorHost}/storage/v1/b/${encodeURIComponent(this.bucketOrContainerName)}`
+  getEndpointInfo(): StorageEndpointInfo {
+    const base = this.emulatorHost || 'https://storage.googleapis.com';
+    const url = new URL(base);
+    return {
+      host: url.hostname,
+      port: url.port ? parseInt(url.port, 10) : 443,
+      display: base.replace(/\/+$/, ''),
+    };
+  }
+
+  /**
+   * Verifies the GCS backend is usable: credentials resolve and the bucket exists,
+   * creating it if missing. Throws with a clear message on failure.
+   *
+   * @returns Resolves when the bucket is verified or created.
+   */
+  async verifyUsable(): Promise<void> {
+    if (this.emulatorHost) {
+      const checkRes = await fetch(
+        `${this.emulatorHost}/storage/v1/b/${encodeURIComponent(this.bucketOrContainerName)}`
+      );
+      if (checkRes.status === 404) {
+        console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
+        const projectId = process.env.GCP_PROJECT_ID || 'test-project';
+        const createRes = await fetch(
+          `${this.emulatorHost}/storage/v1/b?project=${encodeURIComponent(projectId)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: this.bucketOrContainerName }),
+          }
         );
-        if (checkRes.status === 404) {
-          console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
-          const projectId = process.env.GCP_PROJECT_ID || 'test-project';
-          await fetch(
-            `${this.emulatorHost}/storage/v1/b?project=${encodeURIComponent(projectId)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ name: this.bucketOrContainerName }),
-            }
+        if (!createRes.ok) {
+          throw new Error(
+            `GCS emulator bucket "${this.bucketOrContainerName}" could not be created: HTTP ${createRes.status}`
           );
         }
         return;
       }
-
-      const bucket = this.storage.bucket(this.bucketOrContainerName);
-      const [exists] = await bucket.exists();
-      if (!exists) {
-        console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
-        await bucket.create();
+      if (!checkRes.ok) {
+        throw new Error(
+          `GCS emulator bucket "${this.bucketOrContainerName}" is inaccessible: HTTP ${checkRes.status}`
+        );
       }
+      return;
+    }
 
-      const corsOrigins = resolveStorageCorsOrigins();
-      if (corsOrigins.length > 0) {
-        await bucket.setCorsConfiguration([
-          {
-            origin: corsOrigins,
-            method: ['GET', 'HEAD', 'PUT'],
-            responseHeader: ['Content-Type'],
-            maxAgeSeconds: 3600,
-          },
-        ]);
-      }
+    const bucket = this.storage.bucket(this.bucketOrContainerName);
+    let exists: boolean;
+    try {
+      [exists] = await bucket.exists();
     } catch (err) {
-      console.warn(`[zen-server] GCS Bucket init notice:`, (err as Error).message);
+      throw new Error(
+        `GCS bucket "${this.bucketOrContainerName}" is inaccessible: ${errorMessage(err)}`,
+        { cause: err }
+      );
+    }
+    if (!exists) {
+      console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
+      try {
+        await bucket.create();
+      } catch (err) {
+        if (isGcsAlreadyExists(err)) return;
+        throw new Error(
+          `GCS bucket "${this.bucketOrContainerName}" is missing and could not be created: ${errorMessage(err)}`,
+          { cause: err }
+        );
+      }
+    }
+  }
+
+  /**
+   * Configures GCS bucket CORS rules for browser uploads. Best-effort: failures
+   * are logged as warnings and never abort startup.
+   */
+  async configureCors(): Promise<void> {
+    const corsOrigins = resolveStorageCorsOrigins();
+    if (corsOrigins.length === 0) return;
+    try {
+      await this.storage.bucket(this.bucketOrContainerName).setCorsConfiguration([
+        {
+          origin: corsOrigins,
+          method: ['GET', 'HEAD', 'PUT'],
+          responseHeader: ['Content-Type'],
+          maxAgeSeconds: 3600,
+        },
+      ]);
+    } catch (err) {
+      console.warn(`[zen-server] GCS CORS init notice:`, errorMessage(err));
     }
   }
 
@@ -292,72 +436,134 @@ export class GcpStorageProvider implements BlobStorageProvider {
 }
 
 /**
+ * Resolves the Azure Blob service base URL from a storage connection string,
+ * falling back to the well-known default endpoint for the account.
+ *
+ * @param connectionString - Azure Storage connection string.
+ * @param accountName - Resolved storage account name.
+ * @returns Base URL of the Blob service.
+ */
+function parseAzureServiceUrl(connectionString: string, accountName: string): string {
+  const blobEndpoint = /(?:^|;)\s*BlobEndpoint\s*=\s*([^;]+)/i.exec(connectionString);
+  if (blobEndpoint) return blobEndpoint[1].trim();
+  const endpoint = /(?:^|;)\s*Endpoint\s*=\s*([^;]+)/i.exec(connectionString);
+  if (endpoint) return endpoint[1].trim();
+  return `https://${accountName}.blob.core.windows.net`;
+}
+
+/**
  * Azure Blob Storage provider implementation.
  */
 export class AzureStorageProvider implements BlobStorageProvider {
   readonly providerName = 'azure';
   readonly bucketOrContainerName: string;
-  private readonly blobServiceClient: BlobServiceClient;
+  private readonly connectionString?: string;
+  private client?: BlobServiceClient;
   private readonly accountName: string;
   private readonly accountKey: string;
+  private readonly serviceUrl: string;
 
   constructor() {
     this.bucketOrContainerName =
       process.env.AZURE_STORAGE_CONTAINER || process.env.AZURE_CONTAINER_NAME || 'zen-reports';
     this.accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME || '';
     this.accountKey = process.env.AZURE_STORAGE_ACCOUNT_KEY || '';
+    this.connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
 
-    const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
-    if (connectionString) {
-      this.blobServiceClient = BlobServiceClient.fromConnectionString(connectionString);
+    if (this.connectionString) {
       if (!this.accountName) {
-        const match = connectionString.match(/AccountName=([^;]+)/i);
+        const match = this.connectionString.match(/AccountName=([^;]+)/i);
         if (match) this.accountName = match[1];
       }
       if (!this.accountKey) {
-        const match = connectionString.match(/AccountKey=([^;]+)/i);
+        const match = this.connectionString.match(/AccountKey=([^;]+)/i);
         if (match) this.accountKey = match[1];
       }
+      this.serviceUrl = parseAzureServiceUrl(this.connectionString, this.accountName);
     } else {
-      if (!this.accountName || !this.accountKey) {
-        throw new Error(
-          '[zen-server] Azure Storage requires AZURE_STORAGE_CONNECTION_STRING or both AZURE_STORAGE_ACCOUNT_NAME and AZURE_STORAGE_ACCOUNT_KEY.'
+      this.serviceUrl = `https://${this.accountName}.blob.core.windows.net`;
+    }
+  }
+
+  /**
+   * Lazily constructs the Blob service client so that missing Azure credentials
+   * surface during the startup usability check with a clear message, instead of
+   * crashing at module load time. Retries are disabled so an unreachable endpoint
+   * fails fast during startup instead of hanging on retry backoff.
+   */
+  private get blobServiceClient(): BlobServiceClient {
+    if (!this.client) {
+      if (this.connectionString) {
+        this.client = BlobServiceClient.fromConnectionString(this.connectionString, {
+          retryOptions: { maxTries: 1 },
+        });
+      } else {
+        if (!this.accountName || !this.accountKey) {
+          throw new Error(
+            'Azure Storage requires AZURE_STORAGE_CONNECTION_STRING or both AZURE_STORAGE_ACCOUNT_NAME and AZURE_STORAGE_ACCOUNT_KEY.'
+          );
+        }
+        this.client = new BlobServiceClient(
+          this.serviceUrl,
+          new StorageSharedKeyCredential(this.accountName, this.accountKey),
+          { retryOptions: { maxTries: 1 } }
         );
       }
-      const credential = new StorageSharedKeyCredential(this.accountName, this.accountKey);
-      this.blobServiceClient = new BlobServiceClient(
-        `https://${this.accountName}.blob.core.windows.net`,
-        credential
+    }
+    return this.client;
+  }
+
+  /**
+   * Resolves the network endpoint of the configured Azure Blob service for startup reachability checks.
+   */
+  getEndpointInfo(): StorageEndpointInfo {
+    const url = new URL(this.serviceUrl);
+    return {
+      host: url.hostname,
+      port: url.port ? parseInt(url.port, 10) : url.protocol === 'http:' ? 80 : 443,
+      display: this.serviceUrl.replace(/\/+$/, ''),
+    };
+  }
+
+  /**
+   * Verifies the Azure backend is usable: credentials resolve and the container
+   * exists, creating it if missing. Throws with a clear message on failure.
+   *
+   * @returns Resolves when the container is verified or created.
+   */
+  async verifyUsable(): Promise<void> {
+    try {
+      const containerClient = this.blobServiceClient.getContainerClient(this.bucketOrContainerName);
+      await containerClient.createIfNotExists();
+    } catch (err) {
+      throw new Error(
+        `Azure container "${this.bucketOrContainerName}" is inaccessible: ${errorMessage(err)}`,
+        { cause: err }
       );
     }
   }
 
   /**
-   * Verifies that the Azure Blob container exists, attempting creation if missing.
-   *
-   * @returns Resolves when check/creation completes.
+   * Configures Azure container CORS rules for browser uploads. Best-effort:
+   * failures are logged as warnings and never abort startup.
    */
-  async ensureContainerExists(): Promise<void> {
+  async configureCors(): Promise<void> {
+    const corsOrigins = resolveStorageCorsOrigins();
+    if (corsOrigins.length === 0) return;
     try {
-      const containerClient = this.blobServiceClient.getContainerClient(this.bucketOrContainerName);
-      await containerClient.createIfNotExists();
-
-      const corsOrigins = resolveStorageCorsOrigins();
-      if (corsOrigins.length > 0) {
-        await this.blobServiceClient.setProperties({
-          cors: [
-            {
-              allowedOrigins: corsOrigins.join(','),
-              allowedMethods: 'GET,HEAD,PUT,OPTIONS',
-              allowedHeaders: '*',
-              exposedHeaders: '*',
-              maxAgeInSeconds: 3600,
-            },
-          ],
-        });
-      }
+      await this.blobServiceClient.setProperties({
+        cors: [
+          {
+            allowedOrigins: corsOrigins.join(','),
+            allowedMethods: 'GET,HEAD,PUT,OPTIONS',
+            allowedHeaders: '*',
+            exposedHeaders: '*',
+            maxAgeInSeconds: 3600,
+          },
+        ],
+      });
     } catch (err) {
-      console.warn(`[zen-server] Azure Container init notice:`, (err as Error).message);
+      console.warn(`[zen-server] Azure CORS init notice:`, errorMessage(err));
     }
   }
 

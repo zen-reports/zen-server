@@ -9,6 +9,7 @@
  *   zs key <cmd>        Manage org-wide and project-scoped API keys.
  *   zs help             Show usage.
  */
+import { DATABASE_URL_REQUIRED } from './configMessages.js';
 import { runMigrations } from './db/migrate.js';
 import { KEY_USAGE, runKeyCommand, runTenantCommand, TENANT_USAGE } from './tenantCommands.js';
 
@@ -26,7 +27,7 @@ Commands:
   help                        Show this help.
 
 Environment:
-  DATABASE_URL      Postgres connection string (defaults to the local dev database).
+  DATABASE_URL      Postgres connection string (required).
   STORAGE_PROVIDER  Storage backend: aws | azure | gcp | fs (see docs/api.md).
   PORT              HTTP port for the server (default 3000).
   NODE_ENV          Set to "production" to skip the default dev tenant bootstrap.
@@ -36,6 +37,11 @@ Run \`zs tenant help\` or \`zs key help\` for full command options.
 
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
+  const requiresDatabase = command === 'migrate' || command === 'tenant' || command === 'key';
+  if (requiresDatabase && !process.env.DATABASE_URL) {
+    console.error('[zen-server]', DATABASE_URL_REQUIRED);
+    process.exit(1);
+  }
   switch (command) {
     case undefined:
     case 'serve': {

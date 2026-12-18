@@ -22,8 +22,7 @@ export const TENANT_USAGE = `Tenant commands:
       Show this help.
 
 Environment:
-  DATABASE_URL - Postgres connection string for the environment to provision.
-                 Defaults to the same local development database as the server.
+  DATABASE_URL - Postgres connection string for the environment to provision (required).
 `;
 
 export const KEY_USAGE = `Key commands:

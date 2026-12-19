@@ -127,7 +127,8 @@ export async function authMiddleware(c: Context<Env>, next: Next) {
     matchedKey.readOnly &&
     c.req.method !== 'GET' &&
     c.req.method !== 'HEAD' &&
-    c.req.method !== 'OPTIONS'
+    c.req.method !== 'OPTIONS' &&
+    !(c.req.method === 'POST' && c.req.path === '/api/v1/query')
   ) {
     return c.json({ error: 'API key is read-only' }, 403);
   }

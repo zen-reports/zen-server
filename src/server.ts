@@ -12,6 +12,8 @@ import {
 import { runsRouter } from './routes/runs.js';
 import { historyRouter } from './routes/history.js';
 import { projectsRouter } from './routes/projects.js';
+import { queryRouter } from './routes/query.js';
+import { schemaRouter } from './routes/schema.js';
 import { docsRouter } from './routes/docs.js';
 import { sql } from './db/index.js';
 import { storage } from './services/storage.js';
@@ -39,6 +41,8 @@ api.use('*', authMiddleware);
 api.route('/runs', runsRouter);
 api.route('/history', historyRouter);
 api.route('/projects', projectsRouter);
+api.route('/query', queryRouter);
+api.route('/schema', schemaRouter);
 
 app.route('/api/v1', api);
 

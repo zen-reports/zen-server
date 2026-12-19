@@ -205,6 +205,8 @@ See the full API specification in [docs/api.md](docs/api.md):
 - `GET /api/v1/runs/:runId`: Fetch run summary and lightweight test cases.
 - `GET /api/v1/runs/:runId/tests/:testId`: Lazy-load execution details and presigned attachment URLs for a single test.
 - `POST /api/v1/runs/:runId/attachments/presign`: Request presigned upload URL for direct attachment upload.
+- `POST /api/v1/query`: Execute ad-hoc read-only `SELECT`/`WITH` SQL analytics queries inside a `READ ONLY` transaction with a `5000ms` timeout, bounded row limit (default `100`, max `500`), and tenant/project RLS isolation (supports read-only API keys).
+- `GET /api/v1/schema`: Introspect public PostgreSQL tables, column names, data types, and nullability (excluding internal tables, cached for 5 minutes).
 
 ---
 

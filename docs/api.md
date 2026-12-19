@@ -614,3 +614,64 @@ The client then executes a direct HTTP PUT:
 ```bash
 curl -X PUT -T trace.zip -H "Content-Type: application/zip" "$uploadUrl"
 ```
+
+---
+
+### 7. Execute Read-Only SQL Query
+
+```http
+POST /api/v1/query
+```
+
+Executes a single read-only `SELECT` or `WITH` SQL query against the PostgreSQL database inside a `BEGIN READ ONLY` transaction with a `5000ms` statement timeout, a bounded row limit, and PostgreSQL Row-Level Security (RLS) scoped to the authenticated tenant (and `scopedProjectId` for project-scoped keys). Read-only API keys are permitted on this endpoint.
+
+**Request Body**:
+
+```json
+{
+  "sql": "SELECT project_id, COUNT(*) AS run_count FROM runs GROUP BY project_id",
+  "limit": 100
+}
+```
+
+- `sql` (`string`, required): Single `SELECT` or `WITH` statement. Multi-statement queries (containing `;` outside string literals/comments), non-read-only statements, and queries referencing restricted tables (`api_keys`, `tenants`) are rejected with `400 Bad Request`.
+- `limit` (`integer`, optional): Maximum number of rows to return. Defaults to `100`, maximum `500`.
+
+**Response (`200 OK`)**:
+
+```json
+{
+  "columns": ["project_id", "run_count"],
+  "rows": [{ "project_id": "core-api", "run_count": "12" }],
+  "rowCount": 1,
+  "truncated": false
+}
+```
+
+- **Errors**: `400 Bad Request` on invalid SQL or syntax errors, `408 Request Timeout` when execution exceeds `5000ms`, `401 Unauthorized` / `403 Forbidden` on auth failures.
+
+---
+
+### 8. Introspect Database Schema
+
+```http
+GET /api/v1/schema
+```
+
+Returns public table names, column names, data types, and nullability from `information_schema.columns`, excluding internal/sensitive tables (`api_keys`, `tenants`). Results are cached in-memory for 5 minutes.
+
+**Response (`200 OK`)**:
+
+```json
+{
+  "tables": [
+    {
+      "name": "runs",
+      "columns": [
+        { "name": "id", "type": "uuid", "nullable": false },
+        { "name": "project_id", "type": "text", "nullable": false }
+      ]
+    }
+  ]
+}
+```

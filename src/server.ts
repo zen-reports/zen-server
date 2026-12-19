@@ -1,8 +1,14 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
 import { ensureDefaultTenant, authMiddleware } from './services/auth.js';
+import {
+  createErrorHandler,
+  flushLogger,
+  logger,
+  loggerConfig,
+  requestLoggingMiddleware,
+} from './services/logger.js';
 import { runsRouter } from './routes/runs.js';
 import { historyRouter } from './routes/history.js';
 import { projectsRouter } from './routes/projects.js';
@@ -14,8 +20,11 @@ import type { Env } from './types.js';
 export const app = new Hono<Env>();
 
 // Global middlewares
-app.use('*', logger());
+if (loggerConfig.requests) {
+  app.use('*', requestLoggingMiddleware(logger, { skipPaths: ['/health'] }));
+}
 app.use('*', cors());
+app.onError(createErrorHandler(logger));
 
 // Health check endpoint
 app.get('/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }));
@@ -49,7 +58,8 @@ const SHUTDOWN_GRACE_MS = 10_000;
 
 /**
  * Shuts the server down: stops accepting new connections, drains in-flight
- * requests (bounded by a grace period), closes the database pool, and exits.
+ * requests (bounded by a grace period), closes the database pool, flushes
+ * buffered logs, and exits.
  *
  * Safe to call more than once — only the first call performs the shutdown, so
  * duplicate signals (common when a supervisor forwards them) are ignored.
@@ -61,7 +71,7 @@ async function shutdown(signal?: string, exitCode = 0): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   if (signal) {
-    console.log(`[zen-server] ${signal} received, shutting down.`);
+    logger.info({ signal }, 'Shutdown signal received, draining requests.');
   }
   await Promise.race([
     new Promise<void>((resolve) => {
@@ -76,6 +86,7 @@ async function shutdown(signal?: string, exitCode = 0): Promise<void> {
     }),
   ]);
   await closeDatabase();
+  await flushLogger();
   process.exit(exitCode);
 }
 
@@ -89,13 +100,14 @@ export async function bootstrap(): Promise<void> {
   const checks = await runStartupChecks();
   const failures = checks.filter((check) => !check.ok);
   if (failures.length > 0) {
-    console.error('[zen-server] Startup aborted: required services are unavailable.');
+    logger.error('Startup aborted: required services are unavailable.');
     for (const failure of failures) {
-      console.error(`[zen-server]   - ${failure.label} (${failure.target}): ${failure.error}`);
+      logger.error(
+        { label: failure.label, target: failure.target, error: failure.error },
+        'Startup check failed'
+      );
     }
-    console.error(
-      '[zen-server] Start the unavailable services or correct the configuration, then restart.'
-    );
+    logger.error('Start the unavailable services or correct the configuration, then restart.');
     await shutdown(undefined, 1);
   }
 
@@ -103,9 +115,11 @@ export async function bootstrap(): Promise<void> {
   if (process.env.NODE_ENV !== 'production') {
     const devAuth = await ensureDefaultTenant();
     if (devAuth.apiKey) {
-      console.warn(
-        '[zen-server] Development mode: default development API keys were seeded and are printed below. Set NODE_ENV=production to disable this.'
+      logger.warn(
+        'Development mode: default development API keys were seeded. Set NODE_ENV=production to disable this.'
       );
+      // Printed to stdout only (never to log files) so development credentials
+      // are available for copy-paste without landing in log storage.
       console.log(
         `[zen-server] Ready. Tenant: ${devAuth.tenantId}, Project: ${devAuth.projectId}, API Key: ${devAuth.apiKey}, Admin Key (read-only): ${devAuth.adminApiKey}`
       );
@@ -113,17 +127,18 @@ export async function bootstrap(): Promise<void> {
   }
 
   // 2. Configure storage CORS rules (usability was verified during startup checks)
-  console.log(
-    `[zen-server] Storage provider: ${storage.providerName} (bucket/container: ${storage.bucketOrContainerName})`
+  logger.info(
+    { provider: storage.providerName, bucket: storage.bucketOrContainerName },
+    'Storage provider configured'
   );
   await storage.configureCors();
 
   // 3. Start server
   server = serve({ fetch: app.fetch, port: PORT }, () => {
-    console.log(`[zen-server] Listening on http://localhost:${PORT}`);
+    logger.info({ port: PORT }, 'Listening');
   });
   server.on('error', (err) => {
-    console.error(`[zen-server] Startup error: could not listen on port ${PORT}: ${err.message}`);
+    logger.error({ err, port: PORT }, 'Startup error: could not listen');
     void shutdown(undefined, 1);
   });
 }

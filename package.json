@@ -55,6 +55,8 @@
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
+    "pino": "^10.4.0",
+    "pino-roll": "^4.0.0",
     "postgres": "^4.2.0"
   },
   "devDependencies": {

@@ -15,6 +15,7 @@ import {
   BlobSASPermissions,
 } from '@azure/storage-blob';
 
+import { logger } from './logger.js';
 export interface StoragePresignedUploadResult {
   uploadUrl: string;
   headers?: Record<string, string>;
@@ -185,7 +186,7 @@ export class S3StorageProvider implements BlobStorageProvider {
       }
     }
 
-    console.log(`[zen-server] Creating S3 bucket: ${this.bucketOrContainerName}`);
+    logger.info({ bucket: this.bucketOrContainerName }, 'Creating S3 bucket');
     try {
       await this.client.send(new CreateBucketCommand({ Bucket: this.bucketOrContainerName }));
     } catch (err) {
@@ -222,7 +223,7 @@ export class S3StorageProvider implements BlobStorageProvider {
         })
       );
     } catch (err) {
-      console.warn(`[zen-server] S3 CORS init notice:`, errorMessage(err));
+      logger.warn({ error: errorMessage(err) }, 'S3 CORS init notice');
     }
   }
 
@@ -325,7 +326,7 @@ export class GcpStorageProvider implements BlobStorageProvider {
         `${this.emulatorHost}/storage/v1/b/${encodeURIComponent(this.bucketOrContainerName)}`
       );
       if (checkRes.status === 404) {
-        console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
+        logger.info({ bucket: this.bucketOrContainerName }, 'Creating GCS bucket');
         const projectId = process.env.GCP_PROJECT_ID || 'test-project';
         const createRes = await fetch(
           `${this.emulatorHost}/storage/v1/b?project=${encodeURIComponent(projectId)}`,
@@ -361,7 +362,7 @@ export class GcpStorageProvider implements BlobStorageProvider {
       );
     }
     if (!exists) {
-      console.log(`[zen-server] Creating GCS bucket: ${this.bucketOrContainerName}`);
+      logger.info({ bucket: this.bucketOrContainerName }, 'Creating GCS bucket');
       try {
         await bucket.create();
       } catch (err) {
@@ -391,7 +392,7 @@ export class GcpStorageProvider implements BlobStorageProvider {
         },
       ]);
     } catch (err) {
-      console.warn(`[zen-server] GCS CORS init notice:`, errorMessage(err));
+      logger.warn({ error: errorMessage(err) }, 'GCS CORS init notice');
     }
   }
 
@@ -585,7 +586,7 @@ export class AzureStorageProvider implements BlobStorageProvider {
         ],
       });
     } catch (err) {
-      console.warn(`[zen-server] Azure CORS init notice:`, errorMessage(err));
+      logger.warn({ error: errorMessage(err) }, 'Azure CORS init notice');
     }
   }
 

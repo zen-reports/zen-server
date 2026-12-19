@@ -6,7 +6,7 @@
  * missing buckets are created, genuine failures throw descriptive errors,
  * and CORS failures only warn. Run with `npm test`.
  */
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BlobServiceClient } from '@azure/storage-blob';
@@ -18,7 +18,33 @@ import {
 } from '@aws-sdk/client-s3';
 import { Storage as GoogleCloudStorage } from '@google-cloud/storage';
 
-import { AzureStorageProvider, GcpStorageProvider, S3StorageProvider } from './storage.js';
+import type { Logger } from 'pino';
+
+/** Recorded logger calls, asserted by the CORS-failure tests below. */
+const logCalls: Array<{ level: string; args: unknown[] }> = [];
+
+/** Logger fake capturing every call so tests can assert on warnings without console mocking. */
+const fakeLogger = {
+  trace: (...args: unknown[]) => logCalls.push({ level: 'trace', args }),
+  debug: (...args: unknown[]) => logCalls.push({ level: 'debug', args }),
+  info: (...args: unknown[]) => logCalls.push({ level: 'info', args }),
+  warn: (...args: unknown[]) => logCalls.push({ level: 'warn', args }),
+  error: (...args: unknown[]) => logCalls.push({ level: 'error', args }),
+  fatal: (...args: unknown[]) => logCalls.push({ level: 'fatal', args }),
+} as unknown as Logger;
+
+/** Finds a recorded logger call of the given level whose arguments match the pattern. */
+function findLogCall(level: string, pattern: RegExp) {
+  return logCalls.find(
+    (call) => call.level === level && call.args.some((arg) => pattern.test(String(arg)))
+  );
+}
+
+// Swap the real logger for the recording fake before storage.ts is imported.
+mock.module('./logger.js', { namedExports: { logger: fakeLogger } });
+
+const { AzureStorageProvider, GcpStorageProvider, S3StorageProvider } =
+  await import('./storage.js');
 
 const STORAGE_ENV_KEYS = [
   'S3_BUCKET',
@@ -55,6 +81,7 @@ after(() => {
 
 beforeEach(() => {
   for (const key of STORAGE_ENV_KEYS) delete process.env[key];
+  logCalls.length = 0;
 });
 
 /** Builds an S3 client fake that records every command and delegates to `handler`. */
@@ -106,8 +133,7 @@ describe('S3StorageProvider.verifyUsable', () => {
     assert.ok(commands[0] instanceof HeadBucketCommand);
   });
 
-  it('creates the bucket when it is missing', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('creates the bucket when it is missing', async () => {
     const { client, commands } = fakeS3Client(async (command) => {
       if (command instanceof HeadBucketCommand) {
         throw Object.assign(new Error('Not Found'), { name: 'NotFound' });
@@ -119,8 +145,7 @@ describe('S3StorageProvider.verifyUsable', () => {
     assert.ok(commands[1] instanceof CreateBucketCommand);
   });
 
-  it('treats a 404 status as a missing bucket', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('treats a 404 status as a missing bucket', async () => {
     const { client, commands } = fakeS3Client(async (command) => {
       if (command instanceof HeadBucketCommand) {
         throw Object.assign(new Error('404'), { $metadata: { httpStatusCode: 404 } });
@@ -131,8 +156,7 @@ describe('S3StorageProvider.verifyUsable', () => {
     assert.ok(commands[1] instanceof CreateBucketCommand);
   });
 
-  it('tolerates a creation race (bucket already owned by you)', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('tolerates a creation race (bucket already owned by you)', async () => {
     const { client } = fakeS3Client(async (command) => {
       if (command instanceof HeadBucketCommand) {
         throw Object.assign(new Error('gone'), { name: 'NoSuchBucket' });
@@ -154,8 +178,7 @@ describe('S3StorageProvider.verifyUsable', () => {
     });
   });
 
-  it('throws when the bucket is missing and cannot be created', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('throws when the bucket is missing and cannot be created', async () => {
     const { client } = fakeS3Client(async (command) => {
       if (command instanceof HeadBucketCommand) {
         throw Object.assign(new Error('gone'), { name: 'NotFound' });
@@ -191,14 +214,12 @@ describe('S3StorageProvider.configureCors', () => {
     ]);
   });
 
-  it('warns but does not throw when CORS setup fails', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
+  it('warns but does not throw when CORS setup fails', async () => {
     const { client } = fakeS3Client(async () => {
       throw new Error('forbidden');
     });
     await new S3StorageProvider(client).configureCors();
-    assert.ok(warn.mock.callCount() >= 1);
-    assert.match(String(warn.mock.calls[0].arguments[0]), /S3 CORS init notice/);
+    assert.ok(findLogCall('warn', /S3 CORS init notice/));
   });
 
   it('skips CORS in production when no origins are configured', async () => {
@@ -243,7 +264,6 @@ describe('GcpStorageProvider.verifyUsable (emulator)', () => {
 
   it('creates the bucket when the emulator reports 404', async (t) => {
     process.env.STORAGE_EMULATOR_HOST = 'http://127.0.0.1:4443';
-    t.mock.method(console, 'log', () => {});
     const fetchMock = t.mock.method(
       globalThis,
       'fetch',
@@ -261,7 +281,6 @@ describe('GcpStorageProvider.verifyUsable (emulator)', () => {
 
   it('throws when the emulator bucket cannot be created', async (t) => {
     process.env.STORAGE_EMULATOR_HOST = 'http://127.0.0.1:4443';
-    t.mock.method(console, 'log', () => {});
     t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: { method?: string }) =>
       init?.method === 'POST' ? { status: 409, ok: false } : { status: 404, ok: false }
     );
@@ -295,8 +314,7 @@ describe('GcpStorageProvider.verifyUsable (SDK)', () => {
     assert.equal(created, false);
   });
 
-  it('creates the bucket when missing', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('creates the bucket when missing', async () => {
     let created = false;
     const storage = fakeGcsStorage({
       exists: async () => [false],
@@ -325,8 +343,7 @@ describe('GcpStorageProvider.verifyUsable (SDK)', () => {
     });
   });
 
-  it('tolerates a creation race (409)', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('tolerates a creation race (409)', async () => {
     const storage = fakeGcsStorage({
       exists: async () => [false],
       create: async () => {
@@ -337,8 +354,7 @@ describe('GcpStorageProvider.verifyUsable (SDK)', () => {
     await new GcpStorageProvider(storage).verifyUsable();
   });
 
-  it('tolerates a creation race ("already exists")', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('tolerates a creation race ("already exists")', async () => {
     const storage = fakeGcsStorage({
       exists: async () => [false],
       create: async () => {
@@ -349,8 +365,7 @@ describe('GcpStorageProvider.verifyUsable (SDK)', () => {
     await new GcpStorageProvider(storage).verifyUsable();
   });
 
-  it('throws when the bucket is missing and cannot be created', async (t) => {
-    t.mock.method(console, 'log', () => {});
+  it('throws when the bucket is missing and cannot be created', async () => {
     const storage = fakeGcsStorage({
       exists: async () => [false],
       create: async () => {
@@ -401,8 +416,7 @@ describe('GcpStorageProvider.configureCors', () => {
     assert.equal(called, false);
   });
 
-  it('warns but does not throw when CORS setup fails', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
+  it('warns but does not throw when CORS setup fails', async () => {
     const storage = fakeGcsStorage({
       exists: async () => [true],
       create: async () => {},
@@ -411,8 +425,7 @@ describe('GcpStorageProvider.configureCors', () => {
       },
     });
     await new GcpStorageProvider(storage).configureCors();
-    assert.ok(warn.mock.callCount() >= 1);
-    assert.match(String(warn.mock.calls[0].arguments[0]), /GCS CORS init notice/);
+    assert.ok(findLogCall('warn', /GCS CORS init notice/));
   });
 });
 
@@ -479,16 +492,14 @@ describe('AzureStorageProvider.configureCors', () => {
     assert.equal(props.cors[0].allowedMethods, 'GET,HEAD,PUT,OPTIONS');
   });
 
-  it('warns but does not throw when CORS setup fails', async (t) => {
-    const warn = t.mock.method(console, 'warn', () => {});
+  it('warns but does not throw when CORS setup fails', async () => {
     const client = fakeBlobServiceClient({
       setProperties: async () => {
         throw new Error('forbidden');
       },
     });
     await new AzureStorageProvider(client).configureCors();
-    assert.ok(warn.mock.callCount() >= 1);
-    assert.match(String(warn.mock.calls[0].arguments[0]), /Azure CORS init notice/);
+    assert.ok(findLogCall('warn', /Azure CORS init notice/));
   });
 
   it('skips CORS in production when no origins are configured', async () => {

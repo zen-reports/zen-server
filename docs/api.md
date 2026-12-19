@@ -97,6 +97,18 @@ The server reads configuration from environment variables or standard defaults:
 | `STORAGE_PROVIDER` | Cloud storage driver (`s3`, `gcp`, `azure`)                                                 | `s3`          |
 | `NODE_ENV`         | Set to `production` for production behavior (skips dev seeding; requires an active API key) | `development` |
 
+### Logging Settings
+
+| Variable             | Description                                                                               | Default                        |
+| :------------------- | :---------------------------------------------------------------------------------------- | :----------------------------- |
+| `LOG_LEVEL`          | Log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`)                  | `debug` (`info` in production) |
+| `LOG_DIR`            | Directory for daily-rotated log files; when unset, logs go to stdout                      | _unset (stdout)_               |
+| `LOG_RETENTION_DAYS` | Number of days of rotated log files to keep; `0` disables pruning                         | `30`                           |
+| `LOG_REQUESTS`       | Set to `false` to suppress per-request access lines                                       | `true`                         |
+| `LOG_PRETTY`         | Force human-readable stdout output (`true`/`false`); auto-detected (TTY + non-production) | auto                           |
+
+Logs are structured JSON lines; by default they go to stdout, and setting `LOG_DIR` switches to daily-rotated files. Access lines record method, path, status, and duration, with health probes (`/health`) excluded. Unhandled errors are logged with stack traces and answered with a generic `500` response. Rotated files older than `LOG_RETENTION_DAYS` are pruned on each daily rotation. Startup verifies that `LOG_DIR` can be created and is writable; if it cannot, the server aborts with a clear error instead of starting with an unusable log directory.
+
 ### AWS S3 / S3-Compatible Settings (`STORAGE_PROVIDER=s3`)
 
 | Variable                | Description                                                 | Default                                      |
@@ -232,8 +244,8 @@ Upon startup (when `NODE_ENV` is not `production`), the server automatically boo
 
 - **Tenant ID**: `default-tenant`
 - **Default Project ID**: `default-project` (override with `ZEN_DEV_PROJECT_ID`)
-- **Development Project API Key (scoped to `default-project`)**: `zr_live_dev_api_key_12345`
-- **Development Org Admin Key (org-wide, read-only)**: `zr_live_dev_admin_key_12345`
+- **Development Project API Key (scoped to `default-project`)**: `zr_live_dev_api_key_12345` (override with `ZEN_DEV_API_KEY`)
+- **Development Org Admin Key (org-wide, read-only)**: `zr_live_dev_admin_key_12345` (override with `ZEN_DEV_ADMIN_API_KEY`)
 - **Storage bucket/container**: Initializes the configured bucket/container if not already present.
 
 ---

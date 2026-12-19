@@ -7,10 +7,15 @@
  */
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { DATABASE_URL_REQUIRED } from './configMessages.js';
 import {
   checkConfiguration,
+  checkLogDir,
   classifyConnectionError,
   describeConnectionError,
   isTransientError,
@@ -382,5 +387,54 @@ describe('checkConfiguration', () => {
       assert.equal(result.ok, false, `PORT=${port} should be invalid`);
       assert.equal(result.error, `PORT must be an integer between 1 and 65535 (got "${port}").`);
     }
+  });
+});
+
+describe('checkLogDir', () => {
+  const savedEnv: Record<string, string | undefined> = {};
+  let tempDir = '';
+
+  before(async () => {
+    savedEnv.LOG_DIR = process.env.LOG_DIR;
+    tempDir = await mkdtemp(join(tmpdir(), 'zen-server-preflight-'));
+  });
+
+  after(async () => {
+    if (savedEnv.LOG_DIR === undefined) delete process.env.LOG_DIR;
+    else process.env.LOG_DIR = savedEnv.LOG_DIR;
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    delete process.env.LOG_DIR;
+  });
+
+  it('returns null when LOG_DIR is unset or blank', () => {
+    assert.equal(checkLogDir(), null);
+    process.env.LOG_DIR = '   ';
+    assert.equal(checkLogDir(), null);
+  });
+
+  it('creates a missing log directory and reports it usable', () => {
+    const logDir = join(tempDir, 'nested', 'logs');
+    process.env.LOG_DIR = logDir;
+    const result = checkLogDir();
+    assert.equal(result?.ok, true);
+    assert.equal(result?.label, 'Log directory');
+    assert.ok(existsSync(logDir));
+  });
+
+  it('reports an existing writable directory as usable', () => {
+    process.env.LOG_DIR = tempDir;
+    assert.equal(checkLogDir()?.ok, true);
+  });
+
+  it('fails when the log directory path is occupied by a file', async () => {
+    const filePath = join(tempDir, 'not-a-dir.txt');
+    await writeFile(filePath, 'x');
+    process.env.LOG_DIR = filePath;
+    const result = checkLogDir();
+    assert.equal(result?.ok, false);
+    assert.match(result?.error ?? '', /not writable/);
   });
 });

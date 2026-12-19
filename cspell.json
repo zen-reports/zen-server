@@ -25,6 +25,7 @@
     "presigned",
     "timestamptz",
     "ulik",
+    "unparseable",
     "vivisector",
     "xact",
     "zenreports"

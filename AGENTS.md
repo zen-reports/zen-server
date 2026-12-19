@@ -4,11 +4,12 @@ Guidance for AI coding agents working in this repository.
 
 ## Project
 
-`zen-server` (`@zen-reports/zen-server`) is a Fastify-based ingestion and reporting API for Zen Reports. It stores run and test metadata in PostgreSQL and serves presigned upload/download URLs so test runners can push artifacts (traces, videos, screenshots) directly to object storage (S3, Google Cloud Storage, Azure Blob).
+`zen-server` (`@zen-reports/zen-server`) is a Hono-based ingestion and reporting API for Zen Reports. It stores run and test metadata in PostgreSQL and serves presigned upload/download URLs so test runners can push artifacts (traces, videos, screenshots) directly to object storage (S3, Google Cloud Storage, Azure Blob).
 
 - Runtime: Node.js `^22.12 || ^24 || ^26`, ESM (`"type": "module"`), strict TypeScript
 - Entry point: `src/index.ts`; startup preflight checks: `src/preflight.ts`; storage providers: `src/services/storage.ts`
 - API surface: documented in `docs/api.md`
+- Logging: structured JSON via `src/services/logger.ts` (pino + pino-roll); server logs go through the shared logger, not `console.*` — CLI output in `src/cli.ts` stays on stdout
 
 ## Commands
 

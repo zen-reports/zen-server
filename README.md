@@ -79,7 +79,7 @@ npm install
 
 ### 2. Environment Configuration
 
-Create a `.env` file in the root directory:
+Copy `.env.example` to `.env` in the root directory, or create `.env` manually:
 
 ```env
 PORT=3000
@@ -88,6 +88,20 @@ STORAGE_PROVIDER=s3
 ```
 
 See [docs/api.md](docs/api.md#configuration) for the required environment variables for each storage provider (`s3`, `gcp`, and `azure`).
+
+#### Logging
+
+Logs are structured JSON lines. By default they go to stdout, so container platforms (Docker, etc.) capture and rotate them; set `LOG_DIR` to write daily-rotated files instead (bare-metal friendly):
+
+| Variable             | Description                                                                   | Default                        |
+| :------------------- | :---------------------------------------------------------------------------- | :----------------------------- |
+| `LOG_LEVEL`          | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`               | `debug` (`info` in production) |
+| `LOG_DIR`            | Directory for daily-rotated log files; when unset, logs go to stdout          | _unset (stdout)_               |
+| `LOG_RETENTION_DAYS` | Number of days of rotated log files to keep; `0` disables pruning             | `30`                           |
+| `LOG_REQUESTS`       | Set to `false` to suppress per-request access lines                           | `true`                         |
+| `LOG_PRETTY`         | `true`/`false` to force human-readable stdout output; auto-detected otherwise | auto (TTY + non-production)    |
+
+Client errors (4xx) are logged at `warn`; unhandled server errors at `error` with stack traces. Access lines record method, path, status, and duration; health probes (`/health`) are excluded. File output is always JSON so log shippers can parse it; pretty formatting applies to the stdout sink only. On each daily rotation, rotated files older than `LOG_RETENTION_DAYS` are pruned. Startup verifies that `LOG_DIR` can be created and is writable; if it cannot, the server aborts with a clear error instead of starting with an unusable log directory.
 
 ### 3. Database Migrations
 

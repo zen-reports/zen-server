@@ -2,9 +2,10 @@
  * Startup dependency checks for zen-server.
  *
  * Before the server binds a port, `runStartupChecks()` validates the required
- * configuration and verifies that the database and storage backends are
- * reachable and usable — and, in production, that at least one active API key
- * exists. Each check returns a `ServiceCheckResult`; the server aborts startup
+ * configuration, verifies that the database and storage backends are reachable
+ * and usable, confirms the log directory is writable when a file sink is set,
+ * and — in production — that at least one active API key exists. Each check
+ * returns a `ServiceCheckResult`; the server aborts startup
  * with a clear per-service error when any check fails, instead of starting in a
  * broken state.
  *
@@ -13,6 +14,8 @@
  * credentials, a missing database) fail immediately. Each attempt is bounded
  * by a timeout, and a database query is cancelled when its attempt times out.
  */
+import fs from 'node:fs';
+
 import { DATABASE_URL_REQUIRED } from './configMessages.js';
 import { sql, connectionString } from './db/index.js';
 import { storage } from './services/storage.js';
@@ -277,6 +280,31 @@ export function checkConfiguration(): ServiceCheckResult {
 }
 
 /**
+ * Verifies the log directory is usable when `LOG_DIR` selects the file sink:
+ * it can be created if missing and is writable. Returns `null` when `LOG_DIR`
+ * is unset, since the stdout sink needs no directory.
+ *
+ * @returns Check result for the log directory, or `null` when no file sink is configured.
+ */
+export function checkLogDir(): ServiceCheckResult | null {
+  const logDir = process.env.LOG_DIR?.trim();
+  if (!logDir) return null;
+  const target = logDir;
+  try {
+    fs.mkdirSync(logDir, { recursive: true });
+    fs.accessSync(logDir, fs.constants.W_OK);
+    return { label: 'Log directory', target, ok: true };
+  } catch (err) {
+    return {
+      label: 'Log directory',
+      target,
+      ok: false,
+      error: `LOG_DIR "${logDir}" is not writable: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+/**
  * Verifies the configured database is reachable and answers a trivial query.
  *
  * @returns Check result for the database service.
@@ -359,8 +387,9 @@ export async function checkStorage(): Promise<ServiceCheckResult> {
 }
 
 /**
- * Runs all startup checks: environment configuration first, then database and
- * storage concurrently, then (in production) API key availability.
+ * Runs all startup checks: environment configuration first, then the log
+ * directory (when `LOG_DIR` selects the file sink), database and storage
+ * concurrently, then (in production) API key availability.
  *
  * @returns One result per check that ran, in check order.
  */
@@ -368,8 +397,11 @@ export async function runStartupChecks(): Promise<ServiceCheckResult[]> {
   const configuration = checkConfiguration();
   if (!configuration.ok) return [configuration];
 
+  const logDir = checkLogDir();
   const [database, storageCheck] = await Promise.all([checkDatabase(), checkStorage()]);
-  const results: ServiceCheckResult[] = [database, storageCheck];
+  const results: ServiceCheckResult[] = [];
+  if (logDir) results.push(logDir);
+  results.push(database, storageCheck);
 
   if (database.ok && process.env.NODE_ENV === 'production') {
     const apiKeys = await checkApiKeys();

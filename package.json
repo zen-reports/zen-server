@@ -48,34 +48,34 @@
     ]
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1186.0",
-    "@aws-sdk/s3-request-presigner": "^3.1186.0",
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@azure/storage-blob": "^12.34.0",
-    "@google-cloud/storage": "^9.0.0",
-    "@hono/node-server": "^2.1.11",
+    "@google-cloud/storage": "^9.1.0",
+    "@hono/node-server": "^2.1.13",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.0",
+    "hono": "^5.0.3",
     "pino": "^10.4.0",
     "pino-roll": "^4.0.0",
-    "postgres": "^4.2.0"
+    "postgres": "^4.3.0"
   },
   "devDependencies": {
     "@cspell/eslint-plugin": "^10.7.0",
     "@eslint/js": "^10.0.1",
     "@eslint/json": "^2.1.2",
     "@eslint/markdown": "^9.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "cspell": "^10.7.0",
     "drizzle-kit": "^0.31.11",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
-    "prettier": "^3.10.2",
-    "tsx": "^4.23.15",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.75.0"
+    "typescript-eslint": "^8.76.0"
   }
 }

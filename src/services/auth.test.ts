@@ -49,7 +49,7 @@ const fakeDb = {
 };
 
 mock.module('../db/index.js', {
-  namedExports: {
+  exports: {
     db: fakeDb,
     sql: Object.assign(() => {}, { end: async () => {} }),
     connectionString: '',

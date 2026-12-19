@@ -61,7 +61,7 @@ flowchart LR
 
 ## Prerequisites
 
-- **Node.js**: `>= 22.12.0` (LTS 22, 24, or 26 recommended)
+- **Node.js**: `>= 24.0.0` (LTS 24 or 26 recommended)
 - **PostgreSQL**: `>= 14`
 - **Object Storage**: AWS S3, Google Cloud Storage, Azure Blob Storage, or local S3-compatible service (e.g. MinIO).
 

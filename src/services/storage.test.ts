@@ -41,7 +41,7 @@ function findLogCall(level: string, pattern: RegExp) {
 }
 
 // Swap the real logger for the recording fake before storage.ts is imported.
-mock.module('./logger.js', { namedExports: { logger: fakeLogger } });
+mock.module('./logger.js', { exports: { logger: fakeLogger } });
 
 const { AzureStorageProvider, GcpStorageProvider, S3StorageProvider } =
   await import('./storage.js');

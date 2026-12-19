@@ -6,7 +6,7 @@ Guidance for AI coding agents working in this repository.
 
 `zen-server` (`@zen-reports/zen-server`) is a Hono-based ingestion and reporting API for Zen Reports. It stores run and test metadata in PostgreSQL and serves presigned upload/download URLs so test runners can push artifacts (traces, videos, screenshots) directly to object storage (S3, Google Cloud Storage, Azure Blob).
 
-- Runtime: Node.js `^22.12 || ^24 || ^26`, ESM (`"type": "module"`), strict TypeScript
+- Runtime: Node.js `^24 || ^26`, ESM (`"type": "module"`), strict TypeScript
 - Entry point: `src/index.ts`; startup preflight checks: `src/preflight.ts`; storage providers: `src/services/storage.ts`
 - API surface: documented in `docs/api.md`
 - Logging: structured JSON via `src/services/logger.ts` (pino + pino-roll); server logs go through the shared logger, not `console.*` — CLI output in `src/cli.ts` stays on stdout
@@ -71,3 +71,4 @@ Every change that alters behavior must ship with tests:
 
 - Emulator setup (MinIO, fake-gcs-server, Azurite) is documented in `CONTRIBUTING.md`.
 - The GCS emulator path in `GcpStorageProvider.verifyUsable` talks to the emulator over plain HTTP instead of the SDK: `@google-cloud/storage` requires credentials even when pointed at an emulator, so the SDK path cannot be used there. Keep that branch covered by tests and do not remove it as redundant.
+- `mock.module()` in tests must use the `exports` option — the current option on Node 24+. (`namedExports` is deprecated on Node 24+ and was the only option on Node 22, which is no longer supported.)

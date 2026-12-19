@@ -36,6 +36,7 @@
     "prepare": "husky",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/cli.ts migrate",
+    "openapi:export": "tsx scripts/export-openapi.ts",
     "tenant": "tsx src/cli.ts tenant",
     "key": "tsx src/cli.ts key"
   },

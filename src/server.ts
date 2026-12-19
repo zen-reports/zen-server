@@ -12,6 +12,7 @@ import {
 import { runsRouter } from './routes/runs.js';
 import { historyRouter } from './routes/history.js';
 import { projectsRouter } from './routes/projects.js';
+import { docsRouter } from './routes/docs.js';
 import { sql } from './db/index.js';
 import { storage } from './services/storage.js';
 import { runStartupChecks } from './preflight.js';
@@ -28,6 +29,9 @@ app.onError(createErrorHandler(logger));
 
 // Health check endpoint
 app.get('/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }));
+
+// Public OpenAPI docs: spec at /openapi.json, Swagger UI at /docs
+app.route('/', docsRouter);
 
 // Authenticated API routes
 const api = new Hono<Env>();

@@ -25,6 +25,7 @@ Guidance for AI coding agents working in this repository.
 | `npm run spellcheck`                          | cspell                                                |
 | `npm run format:check` / `npm run format:fix` | Prettier                                              |
 | `npm run db:migrate`                          | Apply Drizzle migrations                              |
+| `npm run openapi:export`                      | Regenerate `docs/openapi.json` from `src/openapi.ts`  |
 
 ## Required checks
 

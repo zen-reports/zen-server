@@ -70,8 +70,10 @@ zen-server/
 │   ├── index.ts               # Hono app bootstrap, middleware & route mounting
 │   ├── types.ts               # Route/service type definitions
 │   ├── routes/
+│   │   ├── docs.ts            # OpenAPI spec (/openapi.json) & Swagger UI (/docs)
 │   │   ├── history.ts         # Aggregated /api/v1/history endpoint
 │   │   └── runs.ts            # Ingestion, run listing, lazy test details & presign endpoints
+│   ├── openapi.ts             # OpenAPI 3.0.3 specification (source of truth)
 │   ├── services/
 │   │   ├── auth.ts            # Multi-tenant API key auth (SHA-256 hashing)
 │   │   └── storage.ts         # S3 / GCS / Azure storage provider abstraction
@@ -262,6 +264,25 @@ Requests with missing or invalid keys return `401 Unauthorized` or `403 Forbidde
 - **Org-wide keys** (`projectId` unset) are always **read-only** (`GET` endpoints only across all projects in the tenant, optionally filtered via `?projectId=...`).
 - **Project-scoped keys** (`projectId` set) are restricted to that single project (read/write by default, or read-only with `--read-only`).
 - **Read-only keys** can access `GET` endpoints only; `POST` requests return `403 Forbidden`.
+
+---
+
+## OpenAPI & Swagger UI
+
+The server exposes its API contract as an OpenAPI 3.0.3 document:
+
+- **`GET /openapi.json`** — the machine-readable spec (public, like `/health`).
+- **`GET /docs`** — interactive Swagger UI rendered from that spec (Swagger UI assets load from a CDN, so the server ships no extra dependencies).
+
+Both routes are unauthenticated and document every endpoint below, including request/response schemas, query parameters, and the two API key security schemes (`Authorization: Bearer` and `X-API-Key`).
+
+The spec lives in `src/openapi.ts` and is served directly by the app. A static copy for external tooling (Postman imports, client generation) is generated with:
+
+```bash
+npm run openapi:export   # writes docs/openapi.json from src/openapi.ts
+```
+
+Re-run the export after editing the spec so `docs/openapi.json` stays in sync.
 
 ---
 

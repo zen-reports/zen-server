@@ -193,6 +193,8 @@ export default defineConfig({
 
 ## REST API Reference
 
+The running server also exposes interactive API docs: Swagger UI at `/docs` and the machine-readable OpenAPI 3.0.3 spec at `/openapi.json` (both public, like `/health`).
+
 See the full API specification in [docs/api.md](docs/api.md):
 
 - `GET /health`: Health status endpoint.

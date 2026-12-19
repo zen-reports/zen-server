@@ -7,7 +7,11 @@
  * - exported to the static `docs/openapi.json` copy via `npm run openapi:export`
  *   (scripts/export-openapi.ts). Re-run the export after editing this file so
  *   the static copy stays in sync.
+ * The `info.version` field is derived from `package.json`, so it never drifts
+ * from the published package version.
  */
+
+import packageJson from '../package.json' with { type: 'json' };
 
 /** JSON error payload returned by every failing route. */
 const errorSchema = {
@@ -42,7 +46,7 @@ export const openApiSpec = {
   openapi: '3.0.3',
   info: {
     title: 'zen-server API',
-    version: '1.0.0-dev',
+    version: packageJson.version,
     description: [
       'Multi-tenant ingestion and reporting API for Zen Reports.',
       '',

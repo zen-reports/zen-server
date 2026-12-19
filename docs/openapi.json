@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "zen-server API",
-    "version": "1.0.0-dev",
+    "version": "1.0.0-beta.0",
     "description": "Multi-tenant ingestion and reporting API for Zen Reports.\n\nTest runners (Playwright/Vitest remote mode) ingest completed runs via `POST /api/v1/runs`,\nupload binary attachments directly to object storage through presigned URLs,\nand dashboards query run history, aggregations, and lazy per-test details.\n\nAll `/api/v1` routes require an API key in `Authorization: Bearer <key>` or `X-API-Key`.\nOrg-wide keys are read-only across the tenant; project-scoped keys are restricted to their\nbound project. See the Authentication section of `docs/api.md` for details.",
     "license": {
       "name": "FSL-1.1-MIT",

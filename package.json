@@ -1,6 +1,6 @@
 {
   "name": "@zen-reports/zen-server",
-  "version": "1.0.0-dev",
+  "version": "1.0.0-beta.0",
   "type": "module",
   "description": "Backend SaaS ingestion and reporting service for Zen Reporter",
   "main": "dist/src/index.js",

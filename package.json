@@ -35,10 +35,10 @@
     "format:check": "prettier --check .",
     "prepare": "husky",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/cli.ts migrate",
+    "db:migrate": "tsx --env-file-if-exists=.env src/cli.ts migrate",
     "openapi:export": "tsx scripts/export-openapi.ts",
-    "tenant": "tsx src/cli.ts tenant",
-    "key": "tsx src/cli.ts key"
+    "tenant": "tsx --env-file-if-exists=.env src/cli.ts tenant",
+    "key": "tsx --env-file-if-exists=.env src/cli.ts key"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,json,md}": [
@@ -53,7 +53,6 @@
     "@azure/storage-blob": "^12.34.0",
     "@google-cloud/storage": "^9.1.0",
     "@hono/node-server": "^2.1.13",
-    "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
     "pino": "^10.4.0",

@@ -42,9 +42,9 @@ Then set the bucket/container variable for your provider (`S3_BUCKET`, `GCS_BUCK
 Apply the database schema and migrations:
 
 ```bash
-npm run db:migrate      # from a source checkout
+npm run db:migrate      # from a source checkout (loads .env when present)
 # or
-zs migrate              # with the installed CLI
+zs migrate              # with the installed CLI (requires DATABASE_URL in the environment)
 ```
 
 ## 4. Provision a Tenant and API Key
@@ -52,14 +52,17 @@ zs migrate              # with the installed CLI
 The server is multi-tenant: every run, test, and attachment belongs to a tenant, and API keys are scoped to a tenant (and optionally a single project). Provision a tenant and its keys with the `zs` CLI, which talks to the database directly (no running server required):
 
 ```bash
-# Create a tenant - this also creates an org-wide, read-only admin/dashboard key
+# Create a tenant (id defaults to a slug of the name; creates no API keys)
 zs tenant create "Your Org"
 
 # Add a project-scoped read/write key for your CI runner
 zs key create --tenant your-org --project web --name "Web CI" --key-env ZEN_WEB_KEY
+
+# Optional: add an org-wide, read-only key for cross-project dashboards and SQL queries
+zs key create --tenant your-org --name "Admin Dashboard" --key-env ZEN_ADMIN_KEY
 ```
 
-Inside this repository, `npm run tenant` and `npm run key` are equivalent to `zs tenant` and `zs key`. The plaintext key is printed exactly once and stored only as a SHA-256 hash, so save it to your secret manager or CI secrets immediately. In production the server refuses to start until at least one active (non-revoked) key exists, so provision keys before or alongside the first start. For local evaluation you can skip this step - `npm run dev` seeds a default tenant and development keys automatically (see [Contributing](../CONTRIBUTING.md)).
+Inside this repository, `npm run tenant` and `npm run key` are equivalent to `zs tenant` and `zs key` and load `.env` automatically when it exists (real environment variables take precedence). The standalone `zs` binary does not read `.env` automatically - export `DATABASE_URL` in your shell or pass it inline (e.g. `DATABASE_URL=... zs tenant list`), or load a file with `npx tsx --env-file-if-exists=.env src/cli.ts ...` inside a checkout. The plaintext key is printed exactly once and stored only as a SHA-256 hash, so save it to your secret manager or CI secrets immediately. In production the server refuses to start until at least one active (non-revoked) key exists, so provision keys before or alongside the first start. For local evaluation you can skip this step - `npm run dev` seeds a default tenant and development keys automatically (see [Contributing](../CONTRIBUTING.md)).
 
 See [Tenants & Keys](tenants-and-keys.md) for the full key strategy and deployment recipes.
 
@@ -102,7 +105,7 @@ docker run --rm -p 3000:3000 \
   ghcr.io/zen-reports/zen-server:1.0.0
 ```
 
-The image's entrypoint is `zs`, so `docker run` with no arguments starts the server (`zs serve`), and CLI arguments append: `docker run --rm -e DATABASE_URL=... ghcr.io/zen-reports/zen-server:1.0.0 tenant create "Acme Inc"`.
+The image's entrypoint is `zs`, so `docker run` with no arguments starts the server (`zs serve`), and CLI arguments append: `docker run --rm -e DATABASE_URL=... ghcr.io/zen-reports/zen-server:1.0.0 tenant create "Acme Inc"` (then run `key create --tenant acme-inc ...` to provision API keys).
 
 For the full production setup - migrations, provisioning, health checks, scaling, and orchestration - see [Deployment](deployment.md).
 

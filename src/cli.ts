@@ -5,7 +5,7 @@
  * Subcommands:
  *   zs serve            Start the ingestion/reporting server (default).
  *   zs migrate          Apply pending DB migrations without starting the server.
- *   zs tenant <cmd>     Provision tenants and API keys directly against the database.
+ *   zs tenant <cmd>     Provision and list tenants directly against the database.
  *   zs key <cmd>        Manage org-wide and project-scoped API keys.
  *   zs help             Show usage.
  */
@@ -16,15 +16,14 @@ import { KEY_USAGE, runKeyCommand, runTenantCommand, TENANT_USAGE } from './tena
 const USAGE = `Usage: zs [command]
 
 Commands:
-  serve                       Start the server (default when no command is given).
-  migrate                     Apply pending database migrations and exit.
-  tenant create <name> [...]  Create a tenant with one API key.
-  tenant list [<name>]        List tenants and their API keys.
-  tenant revoke <keyId>       Revoke an API key by its key id.
-  key create [...]            Create an org-wide or project-scoped API key.
-  key list [...]              List API keys and their project scope.
-  key revoke <keyId>          Revoke an API key by its key id.
-  help                        Show this help.
+  serve                                Start the server (default when no command is given).
+  migrate                              Apply pending database migrations and exit.
+  tenant create <name> [--id <id>]     Create a tenant (without API keys).
+  tenant list [<name>]                 List tenants and their API keys.
+  key create [...]                     Create an org-wide or project-scoped API key.
+  key list [...]                       List API keys and their project scope.
+  key revoke <keyId>                   Revoke an API key by its key id.
+  help                                 Show this help.
 
 Environment:
   DATABASE_URL      Postgres connection string (required).

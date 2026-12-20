@@ -349,7 +349,7 @@ async function checkApiKeys(): Promise<ServiceCheckResult> {
         target,
         ok: false,
         error:
-          'No active API keys exist. Provision one with `zs tenant create` or `zs key create` before starting in production.',
+          'No active API keys exist. Provision one with `zs key create` before starting in production.',
       };
     }
     return { label: 'API keys', target, ok: true };

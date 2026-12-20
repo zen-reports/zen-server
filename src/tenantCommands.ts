@@ -5,22 +5,11 @@ import { tenants, apiKeys } from './db/schema.js';
 import { hashApiKey } from './services/auth.js';
 
 export const TENANT_USAGE = `Tenant commands:
-  zs tenant create <name> [--id <tenantId>] [--project <projectId>] [--read-only] [--key <plaintext>] [--key-env <VAR>] [--key-name <name>]
-      Create a tenant and exactly one API key for it in a single transaction.
-      The auto-created key is org-wide (always read-only) when --project is omitted,
-      or project-scoped when --project <projectId> is passed. Recommended: omit
-      --project so the tenant gets an org-wide read-only admin key, then add
-      per-project keys with \`zs key create --tenant <id> --project <projectId>\`.
-      Pass --read-only to restrict a project-scoped key to read-only endpoints.
-      The plaintext key is printed exactly once.
-      The key is taken from --key, from the environment variable named by --key-env,
-      or generated if neither is given. Prefer --key-env over --key: command-line
-      values are visible in process listings and shell history. Self-supplied keys
-      should be long and random; only their SHA-256 hash is stored.
+  zs tenant create <name> [--id <tenantId>]
+      Create a tenant without creating any API keys.
+      Provision API keys separately with \`zs key create --tenant <id> [...]\`.
   zs tenant list [<name>]
       List tenants and their API keys (optionally filtered by tenant name).
-  zs tenant revoke <keyId>
-      Revoke an API key by its key id (alias for \`zs key revoke\`).
   zs tenant help
       Show this help.
 
@@ -34,6 +23,10 @@ export const KEY_USAGE = `Key commands:
       Omit --project for an org-wide read-only key, or pass --project <projectId> for a project-scoped key.
       Pass --read-only to restrict a project-scoped key to read-only endpoints.
       The plaintext key is printed exactly once.
+      The key is taken from --key, from the environment variable named by --key-env,
+      or generated if neither is given. Prefer --key-env over --key: command-line
+      values are visible in process listings and shell history. Self-supplied keys
+      should be long and random; only their SHA-256 hash is stored.
   zs key list [--tenant <tenantId>] [--project <projectId>]
       List API keys and their project scope.
   zs key revoke <keyId>
@@ -67,6 +60,62 @@ function resolveKeyPlaintext(key?: string, keyEnv?: string): string {
     throw new Error(`Environment variable "${keyEnv}" is not set.`);
   }
   return key || envKey || generateApiKey();
+}
+
+/**
+ * Formats tabular rows as aligned plain-text lines with a header underline.
+ *
+ * @param headers - Column header labels.
+ * @param rows - Row cell arrays matching `headers` order.
+ * @param indent - Optional prefix applied to every output line.
+ * @returns Formatted lines ready to log.
+ */
+function formatTable(headers: string[], rows: string[][], indent = ''): string[] {
+  const widths = headers.map((header, i) =>
+    Math.max(header.length, ...rows.map((row) => row[i].length))
+  );
+  const formatRow = (cells: string[]) =>
+    cells.map((cell, i) => (i === cells.length - 1 ? cell : cell.padEnd(widths[i]))).join('  ');
+  const separator = widths.map((w) => '-'.repeat(w)).join('  ');
+  return [
+    `${indent}${formatRow(headers)}`,
+    `${indent}${separator}`,
+    ...rows.map((row) => `${indent}${formatRow(row)}`),
+  ];
+}
+
+/**
+ * Converts API key rows into column headers and cell arrays for table display.
+ *
+ * @param keys - API key records from the database.
+ * @param includeTenant - Whether to include a `TENANT` column.
+ * @returns Column headers and row values.
+ */
+function buildKeyTableRows(
+  keys: Array<{
+    id: string;
+    tenantId: string;
+    name: string;
+    projectId: string | null;
+    readOnly: boolean;
+    revoked: boolean;
+    createdAt: Date;
+  }>,
+  includeTenant: boolean
+): { headers: string[]; rows: string[][] } {
+  const headers = includeTenant
+    ? ['KEY ID', 'TENANT', 'NAME', 'SCOPE', 'ACCESS', 'STATUS', 'CREATED']
+    : ['KEY ID', 'NAME', 'SCOPE', 'ACCESS', 'STATUS', 'CREATED'];
+  const rows = keys.map((key) => {
+    const scope = key.projectId ? `project: ${key.projectId}` : 'org-wide';
+    const access = key.readOnly ? 'read-only' : 'read/write';
+    const status = key.revoked ? 'revoked' : 'active';
+    const created = key.createdAt.toISOString();
+    return includeTenant
+      ? [key.id, key.tenantId, key.name, scope, access, status, created]
+      : [key.id, key.name, scope, access, status, created];
+  });
+  return { headers, rows };
 }
 
 /**
@@ -140,8 +189,8 @@ function buildNewApiKeyValues(
   tenantId: string,
   plaintext: string,
   name: string,
-  projectId?: string,
-  readOnly = false
+  projectId: string | undefined,
+  readOnly: boolean
 ) {
   return {
     id: `${tenantId}-key-${crypto.randomBytes(4).toString('hex')}`,
@@ -154,88 +203,66 @@ function buildNewApiKeyValues(
 }
 
 /**
- * Prints created tenant + API key details and the one-time plaintext key.
+ * Prints created API key details and the one-time plaintext key.
  *
- * @param prefix - Log prefix (`tenant` or `key`).
  * @param tenant - Tenant summary.
  * @param apiKey - Created API key summary.
  * @param plaintext - One-time plaintext key.
  */
 function printCreatedKeyDetails(
-  prefix: string,
   tenant: { id: string; name: string },
   apiKey: { id: string; name: string; projectId: string | null; readOnly: boolean },
   plaintext: string
 ): void {
-  console.log(`[${prefix}]   Tenant:  ${tenant.id} (${tenant.name})`);
+  console.log(`[key]   Tenant:  ${tenant.id} (${tenant.name})`);
   console.log(
-    `[${prefix}]   Key:     ${apiKey.id} (${apiKey.name}) ${formatKeyScope(apiKey.projectId, apiKey.readOnly)}`
+    `[key]   Key:     ${apiKey.id} (${apiKey.name}) ${formatKeyScope(apiKey.projectId, apiKey.readOnly)}`
   );
-  console.log(`[${prefix}]   Plaintext API key (shown once — store it somewhere safe):`);
-  console.log(`[${prefix}]   ${plaintext}`);
+  console.log('[key]   Plaintext API key (shown once — store it somewhere safe):');
+  console.log(`[key]   ${plaintext}`);
 }
 
+/**
+ * Detects Postgres unique-violation errors (`23505`), including when wrapped
+ * in `err.cause` (e.g. Drizzle's `DrizzleQueryError`).
+ *
+ * @param err - Unknown error value thrown by a database insert.
+ * @returns True when the error or any `cause` in its chain has code `23505`.
+ */
 function isUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code?: string }).code === '23505'
-  );
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const candidate = current as { code?: unknown; cause?: unknown };
+    if (candidate.code === '23505') return true;
+    current = candidate.cause;
+  }
+  return false;
 }
 
 async function createTenant(args: string[]): Promise<void> {
-  const {
-    flags,
-    booleans,
-    positional: name,
-  } = parseCliArgs(
-    args,
-    ['--id', '--project', '--key', '--key-env', '--key-name'],
-    'zs tenant help',
-    true,
-    ['--read-only']
-  );
+  const { flags, positional: name } = parseCliArgs(args, ['--id'], 'zs tenant help', true);
   if (!name) {
     throw new Error('Missing tenant name. Run `zs tenant help`.');
   }
   const id = flags['--id'] || slugify(name);
-  const projectId = flags['--project'];
-  // Org-wide keys (no --project) are always strictly read-only.
-  const readOnly = projectId ? booleans.has('--read-only') : true;
-  const keyName = flags['--key-name'] || 'Primary API Key';
-  const plaintext = resolveKeyPlaintext(flags['--key'], flags['--key-env']);
 
-  const { tenant, apiKey } = await db.transaction(async (tx) => {
-    const createdTenant = await tx
-      .insert(tenants)
-      .values({ id, name })
-      .returning({ id: tenants.id, name: tenants.name })
-      .then((rows) => rows[0])
-      .catch((err) => {
-        if (isUniqueViolation(err)) {
-          throw new Error(`Tenant "${id}" already exists. Use a different name or --id.`);
-        }
-        throw err;
-      });
-
-    const createdKey = await tx
-      .insert(apiKeys)
-      .values(buildNewApiKeyValues(createdTenant.id, plaintext, keyName, projectId, readOnly))
-      .returning({
-        id: apiKeys.id,
-        name: apiKeys.name,
-        projectId: apiKeys.projectId,
-        readOnly: apiKeys.readOnly,
-        createdAt: apiKeys.createdAt,
-      })
-      .then((rows) => rows[0]);
-
-    return { tenant: createdTenant, apiKey: createdKey };
-  });
+  const tenant = await db
+    .insert(tenants)
+    .values({ id, name })
+    .returning({ id: tenants.id, name: tenants.name })
+    .then((rows) => rows[0])
+    .catch((err) => {
+      if (isUniqueViolation(err)) {
+        throw new Error(`Tenant "${id}" already exists. Use a different name or --id.`);
+      }
+      throw err;
+    });
 
   console.log('[tenant] Tenant created.');
-  printCreatedKeyDetails('tenant', tenant, apiKey, plaintext);
+  console.log(`[tenant]   Tenant:  ${tenant.id} (${tenant.name})`);
+  console.log(`[tenant]   Next:    zs key create --tenant ${tenant.id} [--project <projectId>]`);
 }
 
 async function listTenants(args: string[]): Promise<void> {
@@ -257,26 +284,28 @@ async function listTenants(args: string[]): Promise<void> {
     return;
   }
 
-  for (const tenant of rows) {
-    console.log(`[tenant] Tenant:  ${tenant.id} (${tenant.name})`);
+  for (let i = 0; i < rows.length; i++) {
+    const tenant = rows[i];
+    if (i > 0) console.log();
+    console.log(`Tenant: ${tenant.id} (${tenant.name})`);
     const keys = await db.query.apiKeys.findMany({
       where: (k, { eq }) => eq(k.tenantId, tenant.id),
     });
     if (keys.length === 0) {
-      console.log('[tenant]   (no API keys)');
+      console.log('  (no API keys)');
+      continue;
     }
-    for (const key of keys) {
-      console.log(
-        `[tenant]   Key:     ${key.id} (${key.name}) ${formatKeyScope(key.projectId, key.readOnly)}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
-      );
+    const { headers, rows: keyRows } = buildKeyTableRows(keys, false);
+    for (const line of formatTable(headers, keyRows, '  ')) {
+      console.log(line);
     }
   }
 }
 
-async function revokeKey(args: string[], prefix = 'tenant'): Promise<void> {
+async function revokeKey(args: string[]): Promise<void> {
   const keyId = args[0];
   if (!keyId || args.length > 1) {
-    throw new Error(`Usage: zs ${prefix} revoke <keyId>`);
+    throw new Error('Usage: zs key revoke <keyId>');
   }
   const updated = await db
     .update(apiKeys)
@@ -286,7 +315,7 @@ async function revokeKey(args: string[], prefix = 'tenant'): Promise<void> {
   if (updated.length === 0) {
     throw new Error(`No API key found with id "${keyId}".`);
   }
-  console.log(`[${prefix}] API key ${updated[0].id} revoked.`);
+  console.log(`[key] API key ${updated[0].id} revoked.`);
 }
 
 /**
@@ -328,10 +357,18 @@ async function createKey(args: string[]): Promise<void> {
       name: apiKeys.name,
       projectId: apiKeys.projectId,
       readOnly: apiKeys.readOnly,
+    })
+    .catch((err) => {
+      if (isUniqueViolation(err)) {
+        throw new Error(
+          'An API key with that value already exists. Provide a unique key or omit --key/--key-env to generate one.'
+        );
+      }
+      throw err;
     });
 
   console.log('[key] API key created.');
-  printCreatedKeyDetails('key', tenant, createdKey, plaintext);
+  printCreatedKeyDetails(tenant, createdKey, plaintext);
 }
 
 /**
@@ -357,10 +394,9 @@ async function listKeys(args: string[]): Promise<void> {
     return;
   }
 
-  for (const key of keys) {
-    console.log(
-      `[key] ${key.id} | tenant=${key.tenantId} | ${formatKeyScope(key.projectId, key.readOnly)} | ${key.name}${key.revoked ? ' [REVOKED]' : ''} — created ${key.createdAt.toISOString()}`
-    );
+  const { headers, rows } = buildKeyTableRows(keys, true);
+  for (const line of formatTable(headers, rows)) {
+    console.log(line);
   }
 }
 
@@ -379,7 +415,7 @@ export async function runKeyCommand(args: string[]): Promise<void> {
         await listKeys(rest);
         break;
       case 'revoke':
-        await revokeKey(rest, 'key');
+        await revokeKey(rest);
         break;
       case 'help':
       case undefined:
@@ -394,7 +430,7 @@ export async function runKeyCommand(args: string[]): Promise<void> {
 }
 
 /**
- * Dispatches a `tenant` subcommand (create | list | revoke | help).
+ * Dispatches a `tenant` subcommand (create | list | help).
  * Closes the shared Postgres pool when done.
  */
 export async function runTenantCommand(args: string[]): Promise<void> {
@@ -406,9 +442,6 @@ export async function runTenantCommand(args: string[]): Promise<void> {
         break;
       case 'list':
         await listTenants(rest);
-        break;
-      case 'revoke':
-        await revokeKey(rest);
         break;
       case 'help':
       case undefined:

@@ -47,6 +47,7 @@ docker run --rm -e DATABASE_URL=... ghcr.io/zen-reports/zen-server:1.0.0 migrate
 
 # Provision the first tenant and API key
 docker run --rm -e DATABASE_URL=... ghcr.io/zen-reports/zen-server:1.0.0 tenant create "Your Org"
+docker run --rm -e DATABASE_URL=... ghcr.io/zen-reports/zen-server:1.0.0 key create --tenant your-org --project web --name "Web CI"
 ```
 
 The plaintext key is printed exactly once - store it in your secret manager immediately. See [Tenants & Keys](tenants-and-keys.md) for the key strategy.

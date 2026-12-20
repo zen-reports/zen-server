@@ -1,0 +1,47 @@
+# Local development dependencies for zen-server.
+#
+# Starts the two services the startup preflight requires: PostgreSQL and a
+# MinIO (S3-compatible) object store. The app itself runs on the host via
+# `npm run dev` (hot reload), so it is intentionally not a service here.
+#
+#   docker compose up -d
+#
+# Then point your .env at these containers. PostgreSQL matches the Common Setup
+# values in CONTRIBUTING.md; the MinIO values match the "S3-Compatible (MinIO)"
+# emulator section:
+#
+#   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/zen_reporter
+#   STORAGE_PROVIDER=s3
+#   S3_ENDPOINT=http://localhost:9090
+#   S3_BUCKET=zen-reports
+#   AWS_REGION=us-east-1
+#   AWS_ACCESS_KEY_ID=mock_access_key
+#   AWS_SECRET_ACCESS_KEY=mock_secret_key
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: zen_reporter
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: mock_access_key
+      MINIO_ROOT_PASSWORD: mock_secret_key
+    ports:
+      - '9090:9000' # S3 API
+      - '9091:9001' # web console
+    volumes:
+      - minio-data:/data
+
+volumes:
+  postgres-data:
+  minio-data:

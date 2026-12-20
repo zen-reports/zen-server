@@ -6,8 +6,11 @@ import { hashApiKey } from './services/auth.js';
 
 export const TENANT_USAGE = `Tenant commands:
   zs tenant create <name> [--id <tenantId>] [--project <projectId>] [--read-only] [--key <plaintext>] [--key-env <VAR>] [--key-name <name>]
-      Create a tenant with one API key.
-      Omit --project for an org-wide read-only key, or pass --project <projectId> for a project-scoped key.
+      Create a tenant and exactly one API key for it in a single transaction.
+      The auto-created key is org-wide (always read-only) when --project is omitted,
+      or project-scoped when --project <projectId> is passed. Recommended: omit
+      --project so the tenant gets an org-wide read-only admin key, then add
+      per-project keys with \`zs key create --tenant <id> --project <projectId>\`.
       Pass --read-only to restrict a project-scoped key to read-only endpoints.
       The plaintext key is printed exactly once.
       The key is taken from --key, from the environment variable named by --key-env,

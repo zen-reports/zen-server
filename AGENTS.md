@@ -8,8 +8,8 @@ Guidance for AI coding agents working in this repository.
 
 - Runtime: Node.js `^24 || ^26`, ESM (`"type": "module"`), strict TypeScript
 - Entry point: `src/index.ts`; startup preflight checks: `src/preflight.ts`; storage providers: `src/services/storage.ts`
-- API surface: documented in `docs/api.md`
-- Logging: structured JSON via `src/services/logger.ts` (pino + pino-roll); server logs go through the shared logger, not `console.*` — CLI output in `src/cli.ts` stays on stdout
+- Docs layout: `docs/api.md` is the API contract only (authentication + endpoints); setup and operations docs live in `docs/getting-started.md`, `docs/configuration.md`, `docs/tenants-and-keys.md`, and `docs/architecture.md`
+- Logging: structured JSON via `src/services/logger.ts` (pino + pino-roll); server logs go through the shared logger, not `console.*` - CLI output in `src/cli.ts` stays on stdout
 
 ## Commands
 
@@ -42,7 +42,7 @@ A pre-commit hook (husky + lint-staged) additionally runs ESLint, cspell, and Pr
 ## Committing
 
 - Write detailed conventional commit messages with a clear scope (`feat(startup): ...`, `test(storage): ...`, `docs: ...`) and a body explaining what changed and why.
-- When a change spans source and test boundaries, prefer a single cohesive commit so every commit passes the full check suite, including the coverage thresholds. Split into sequential commits (e.g., source first, tests after) only when each intermediate commit still passes all checks — never in a way that drops coverage below the thresholds.
+- When a change spans source and test boundaries, prefer a single cohesive commit so every commit passes the full check suite, including the coverage thresholds. Split into sequential commits (e.g., source first, tests after) only when each intermediate commit still passes all checks - never in a way that drops coverage below the thresholds.
 - When splitting into multiple commits, confirm the proposed split with the user before committing.
 - Never commit without the user's explicit approval.
 
@@ -58,8 +58,8 @@ Every change that alters behavior must ship with tests:
 
 - Tests use Node's built-in runner (`node:test`) through `tsx`. Do not add test-framework dependencies.
 - Test files live next to the code they cover: `src/**/*.test.ts`.
-- Keep tests free of real network and database access. Inject fakes through provider constructors or mock SDK boundaries — see `src/services/storage.test.ts`.
-- Isolate environment variables: snapshot and restore every `process.env` key a test touches — see `src/preflight.test.ts`.
+- Keep tests free of real network and database access. Inject fakes through provider constructors or mock SDK boundaries - see `src/services/storage.test.ts`.
+- Isolate environment variables: snapshot and restore every `process.env` key a test touches - see `src/preflight.test.ts`.
 - Prefer behavior assertions: returned values, thrown messages, and recorded calls.
 
 ## Build notes
@@ -71,4 +71,4 @@ Every change that alters behavior must ship with tests:
 
 - Emulator setup (MinIO, fake-gcs-server, Azurite) is documented in `CONTRIBUTING.md`.
 - The GCS emulator path in `GcpStorageProvider.verifyUsable` talks to the emulator over plain HTTP instead of the SDK: `@google-cloud/storage` requires credentials even when pointed at an emulator, so the SDK path cannot be used there. Keep that branch covered by tests and do not remove it as redundant.
-- `mock.module()` in tests must use the `exports` option — the current option on Node 24+. (`namedExports` is deprecated on Node 24+ and was the only option on Node 22, which is no longer supported.)
+- `mock.module()` in tests must use the `exports` option - the current option on Node 24+. (`namedExports` is deprecated on Node 24+ and was the only option on Node 22, which is no longer supported.)

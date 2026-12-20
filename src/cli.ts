@@ -28,7 +28,7 @@ Commands:
 
 Environment:
   DATABASE_URL      Postgres connection string (required).
-  STORAGE_PROVIDER  Storage backend: aws | azure | gcp | fs (see docs/api.md).
+  STORAGE_PROVIDER  Storage backend: s3 | gcp | azure (see docs/configuration.md).
   PORT              HTTP port for the server (default 3000).
   NODE_ENV          Set to "production" to skip the default dev tenant bootstrap.
 

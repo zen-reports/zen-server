@@ -23,6 +23,7 @@
     "postgres",
     "presign",
     "presigned",
+    "Supabase",
     "timestamptz",
     "ulik",
     "unparseable",

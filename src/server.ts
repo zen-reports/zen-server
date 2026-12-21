@@ -18,6 +18,7 @@ import { docsRouter } from './routes/docs.js';
 import { sql } from './db/index.js';
 import { storage } from './services/storage.js';
 import { runStartupChecks } from './preflight.js';
+import { formatStartupBanner, SERVER_VERSION } from './banner.js';
 import type { Env } from './types.js';
 
 export const app = new Hono<Env>();
@@ -104,6 +105,18 @@ async function shutdown(signal?: string, exitCode = 0): Promise<void> {
  * Aborts with exit code 1 if any startup check fails.
  */
 export async function bootstrap(): Promise<void> {
+  const bannerInfo = {
+    version: SERVER_VERSION,
+    port: PORT,
+    storageProvider: storage.providerName,
+    env: process.env.NODE_ENV || 'development',
+  };
+  if (loggerConfig.pretty) {
+    console.log(formatStartupBanner(bannerInfo));
+  } else {
+    logger.info(bannerInfo, 'Starting zen-server');
+  }
+
   // 0. Verify required remote services are reachable before using them
   const checks = await runStartupChecks();
   const failures = checks.filter((check) => !check.ok);

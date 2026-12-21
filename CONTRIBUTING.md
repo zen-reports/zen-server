@@ -52,6 +52,8 @@ When `NODE_ENV` is not `production` (the default for `npm run dev`), the server 
 
 These are public development defaults - never use them in production. In production (`NODE_ENV=production`) the bootstrap is skipped and the startup preflight requires at least one explicitly provisioned API key (see [Tenants & Keys](docs/tenants-and-keys.md)).
 
+Running a second instance on the same machine? The first one holds port `3000`, so the second exits with a hint naming the busy port - start it with e.g. `PORT=3001 npm run dev`.
+
 ## Unit Tests
 
 Tests use Node's built-in test runner (`node:test`) through `tsx`, so there are no test-framework dependencies. Test files live next to the code they cover (`src/**/*.test.ts`).

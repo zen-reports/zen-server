@@ -20,6 +20,10 @@
  * - `LOG_PRETTY`: `true`/`false` to force human-readable output on the stdout
  *   sink; auto-detected (TTY and non-production) otherwise. File output is
  *   always JSON so log shippers can parse it.
+
+ *   Pretty output renders error records as a readable block: type and message
+ *   on the base line, stack frames indented below. JSON output keeps the full
+ *   structured error.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,6 +79,9 @@ const LEVEL_LABELS: Record<string, string> = {
 /** Record keys added by pino itself; excluded from pretty-print extras. */
 const RESERVED_KEYS = new Set(['time', 'level', 'msg', 'pid', 'hostname', 'v']);
 
+/** Record key pino uses for serialized errors; rendered as a readable block in pretty output. */
+const ERR_KEY = 'err';
+
 /**
  * Resolves the logging configuration from environment variables.
  *
@@ -114,7 +121,9 @@ export function resolveLoggerConfig(
  * Formats one pino JSON log line into human-readable text.
  *
  * Unparseable input, and valid JSON that is not a plain object (`null`,
- * primitives, arrays), is returned unchanged so nothing is ever mangled.
+ * primitives, arrays), is returned unchanged so nothing is ever mangled. A
+ * record carrying a serialized `err` renders as a readable block: the error
+ * type and message on the base line, stack frames indented on following lines.
  *
  * @param line - A single serialized pino log line.
  * @returns The pretty-printed line.
@@ -134,10 +143,11 @@ export function formatPrettyLine(line: string): string {
   const level = LEVEL_LABELS[String(obj.level)] ?? String(obj.level).toUpperCase();
   const msg = typeof obj.msg === 'string' ? escapeControlChars(obj.msg) : '';
   const extras = Object.entries(obj)
-    .filter(([key]) => !RESERVED_KEYS.has(key))
+    .filter(([key]) => !RESERVED_KEYS.has(key) && key !== ERR_KEY)
     .map(([key, value]) => `${escapeControlChars(key)}=${formatValue(value)}`)
     .join(' ');
-  return [time, level.padEnd(5), msg, extras].filter((part) => part !== '').join(' ');
+  const base = [time, level.padEnd(5), msg, extras].filter((part) => part !== '').join(' ');
+  return obj[ERR_KEY] === undefined ? base : `${base}\n${formatErrorValue(obj[ERR_KEY])}`;
 }
 
 /** Formats an epoch-milliseconds timestamp as local `HH:MM:SS.mmm`. */
@@ -177,6 +187,38 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
+/**
+ * Renders a serialized error record readably for the pretty sink: the error
+ * type and message on one line, then stack frames (indented by Node itself)
+ * on following lines. Non-object values fall back to {@link formatValue} so
+ * nothing is ever mangled.
+ *
+ * The type, message, and stack frames are escaped, and stack lines that
+ * duplicate a message line are dropped, so error content can never forge
+ * extra log lines.
+ */
+function formatErrorValue(value: unknown): string {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return formatValue(value);
+  }
+  const obj = value as Record<string, unknown>;
+  const name = typeof obj.type === 'string' && obj.type !== '' ? obj.type : 'Error';
+  const message =
+    typeof obj.message === 'string' ? obj.message : typeof obj.msg === 'string' ? obj.msg : '';
+  // Node embeds the message verbatim in the stack header, so message lines are
+  // dropped from the frames as well: an error message can never forge log lines.
+  const messageLines = new Set(message.split('\n'));
+  const headerLine = (message === '' ? name : `${name}: ${message}`).split('\n')[0] ?? name;
+  const head =
+    message === ''
+      ? escapeControlChars(name)
+      : `${escapeControlChars(name)}: ${escapeControlChars(message)}`;
+  const frames = (typeof obj.stack === 'string' ? obj.stack.split('\n') : []).filter(
+    (frame, index) =>
+      !(index === 0 && frame.trim() === headerLine) && !messageLines.has(frame.trim())
+  );
+  return [head, ...frames.map((frame) => escapeControlChars(frame))].join('\n');
+}
 /**
  * Stream wrapper that reformats pino JSON lines into readable text before
  * forwarding them to the destination stream.

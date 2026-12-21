@@ -274,6 +274,73 @@ describe('formatPrettyLine', () => {
   });
 });
 
+describe('pretty error rendering', () => {
+  it('renders a serialized error as message plus indented stack frames', () => {
+    const err = {
+      type: 'Error',
+      message: 'listen EADDRINUSE: address already in use :::3000',
+      stack:
+        'Error: listen EADDRINUSE: address already in use :::3000\n    at Server.listen (node:net:2624:7)\n    at bootstrap (src/server.ts:158:12)',
+      code: 'EADDRINUSE',
+    };
+    const line = formatPrettyLine(
+      JSON.stringify({ level: 50, msg: 'could not listen', err, port: 3000 })
+    );
+    const lines = line.split('\n');
+    assert.equal(lines[0], 'ERROR could not listen port=3000');
+    assert.equal(lines[1], 'Error: listen EADDRINUSE: address already in use :::3000');
+    assert.equal(lines[2], '    at Server.listen (node:net:2624:7)');
+    assert.equal(lines[3], '    at bootstrap (src/server.ts:158:12)');
+    assert.equal(lines.length, 4);
+    // The stack header is not repeated and nothing is JSON-escaped.
+    assert.equal(line.split('Error: listen').length - 1, 1);
+    assert.ok(!line.includes('\\n'));
+    assert.ok(!line.includes('"stack"'));
+  });
+
+  it('renders an error without a stack as a single readable line', () => {
+    const line = formatPrettyLine(
+      JSON.stringify({ level: 50, msg: 'm', err: { type: 'Error', message: 'boom' } })
+    );
+    assert.equal(line, 'ERROR m\nError: boom');
+  });
+
+  it('escapes error messages and drops message-shaped stack lines so frames cannot be forged', () => {
+    const line = formatPrettyLine(
+      JSON.stringify({
+        level: 50,
+        msg: 'm',
+        err: {
+          type: 'Error',
+          message: 'boom\nERROR forged line',
+          stack: 'Error: boom\nERROR forged line\n    at x (y:1:1)',
+        },
+      })
+    );
+    assert.ok(!line.split('\n').includes('ERROR forged line'));
+    assert.match(line, /Error: boom\\nERROR forged line/);
+    assert.ok(line.includes('    at x (y:1:1)'));
+  });
+
+  it('falls back to the plain value formatter for non-object errors', () => {
+    const line = formatPrettyLine(JSON.stringify({ level: 50, msg: 'm', err: 'boom' }));
+    assert.equal(line, 'ERROR m\nboom');
+  });
+
+  it('passes multi-line error blocks through PrettyStream unchanged', async () => {
+    const dest = new CollectingStream();
+    const stream = new PrettyStream(dest);
+    const record = JSON.stringify({
+      level: 50,
+      msg: 'm',
+      err: { type: 'Error', message: 'boom', stack: 'Error: boom\n    at x (y:1:1)' },
+    });
+    stream.write(`${record}\n`);
+    await new Promise<void>((resolve) => stream.end(resolve));
+    assert.match(dest.writes.join(''), /ERROR m\nError: boom\n {4}at x \(y:1:1\)\n$/);
+  });
+});
+
 describe('PrettyStream', () => {
   it('buffers partial lines across chunks and flushes on end', async () => {
     const dest = new CollectingStream();

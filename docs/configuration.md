@@ -21,6 +21,8 @@ The server reads configuration from environment variables or standard defaults:
 | `NODE_ENV`             | Set to `production` for production behavior (skips dev seeding; requires an active API key) | `development`                                 |
 | `STORAGE_CORS_ORIGINS` | Comma-separated origins allowed for bucket/container CORS (browser uploads)                 | `*` outside production; skipped in production |
 
+> **Port bind failures:** if the server cannot bind `PORT` at startup (the port is already in use, or it is privileged and permission is denied), it logs a single-line hint naming the busy port - plus a free-port suggestion when that port is within the valid range - and exits with code 1. Override with e.g. `PORT=3001`.
+
 ## Logging Settings
 
 | Variable             | Description                                                                               | Default                        |
@@ -32,6 +34,8 @@ The server reads configuration from environment variables or standard defaults:
 | `LOG_PRETTY`         | Force human-readable stdout output (`true`/`false`); auto-detected (TTY + non-production) | auto                           |
 
 Logs are structured JSON lines; by default they go to stdout, and setting `LOG_DIR` switches to daily-rotated files. Access lines record method, path, status, and duration, with health probes (`/health`) excluded. Unhandled errors are logged with stack traces and answered with a generic `500` response. Rotated files older than `LOG_RETENTION_DAYS` are pruned on each daily rotation. Startup verifies that `LOG_DIR` can be created and is writable; if it cannot, the server aborts with a clear error instead of starting with an unusable log directory.
+
+In human-readable (`LOG_PRETTY`) stdout output, error records render as a readable block: the error type and message on the base line, with stack frames indented on the following lines. JSON sinks - plain stdout and `LOG_DIR` files - always keep the full structured error, so log shippers still receive the stack and errno fields.
 
 ## AWS S3 / S3-Compatible Settings (`STORAGE_PROVIDER=s3`)
 

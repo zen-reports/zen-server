@@ -88,6 +88,8 @@ zs                 # start the server (same as `zs serve`)
 
 `npm start` loads `.env` when it exists (real environment variables take precedence); deployed servers receive configuration from the platform environment instead. Point `DATABASE_URL` and the storage variables at your own services (step 2), and provision an API key (step 4) - development seed keys are only for development mode and are never used here.
 
+The server listens on `PORT` (default `3000`). If that port is already taken at startup, the server exits with code 1 after logging a single-line hint naming the busy port and suggesting a free one - override with e.g. `PORT=3001 npm start`.
+
 ### Production
 
 For a production-grade deployment - one-off migrations, provisioning, health checks, scaling, and orchestration - see [Deployment](deployment.md). Run the server with `NODE_ENV=production` and at least one active API key; it refuses to start otherwise.

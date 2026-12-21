@@ -82,3 +82,5 @@ Any of these works, because the app is stateless:
 - **`localhost` inside a container is the container itself.** Always pass an explicit `DATABASE_URL` (and storage endpoint) that points at your real services.
 - **Pin the image tag.** `latest` makes rollback and reproducibility painful.
 - **Never use the development seed keys in production.** They are public defaults and are only seeded when `NODE_ENV` is not `production`.
+
+- **Port bind failures exit immediately.** A replica that cannot bind `PORT` (busy port or privileged port) logs a single-line hint naming the busy port and suggests a free one, then exits with code 1 - adjust `PORT` or the published port mapping.

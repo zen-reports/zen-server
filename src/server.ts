@@ -17,6 +17,7 @@ import { schemaRouter } from './routes/schema.js';
 import { docsRouter } from './routes/docs.js';
 import { sql } from './db/index.js';
 import { storage } from './services/storage.js';
+import { listenFailureHint } from './configMessages.js';
 import { runStartupChecks } from './preflight.js';
 import { formatStartupBanner, SERVER_VERSION } from './banner.js';
 import type { Env } from './types.js';
@@ -159,7 +160,14 @@ export async function bootstrap(): Promise<void> {
     logger.info({ port: PORT }, 'Listening');
   });
   server.on('error', (err) => {
-    logger.error({ err, port: PORT }, 'Startup error: could not listen');
+    // Listen failures carry the errno code as a non-standard property.
+    const code = (err as NodeJS.ErrnoException).code;
+    const hint = listenFailureHint(code, PORT);
+    if (hint !== undefined) {
+      logger.error({ code, port: PORT }, hint);
+    } else {
+      logger.error({ err, port: PORT }, 'Startup error: could not listen');
+    }
     void shutdown(undefined, 1);
   });
 }

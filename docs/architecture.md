@@ -45,19 +45,30 @@ zen-server/
 ├── drizzle.config.ts
 ├── LICENSE                    # FSL-1.1-MIT License
 ├── src/
+│   ├── cli.ts                 # `zs` CLI entry point (serve, migrate, tenant, key)
+│   ├── server.ts              # Node HTTP server startup & port-bind error handling
 │   ├── index.ts               # Hono app bootstrap, middleware & route mounting
+│   ├── preflight.ts           # Startup validation (DB, storage, active key check)
+│   ├── banner.ts              # Startup banner formatting
+│   ├── configMessages.ts      # Actionable config/preflight error messages
+│   ├── tenantCommands.ts      # Tenant & API key CLI commands
 │   ├── types.ts               # Route/service type definitions
 │   ├── routes/
 │   │   ├── docs.ts            # OpenAPI spec (/openapi.json) & Swagger UI (/docs)
 │   │   ├── history.ts         # Aggregated /api/v1/history endpoint
-│   │   └── runs.ts            # Ingestion, run listing, lazy test details & presign endpoints
+│   │   ├── projects.ts        # Project discovery (/api/v1/projects)
+│   │   ├── query.ts           # Read-only SQL query endpoint (/api/v1/query)
+│   │   ├── runs.ts            # Ingestion, run listing, lazy test details & presign endpoints
+│   │   └── schema.ts          # Database schema introspection (/api/v1/schema)
 │   ├── openapi.ts             # OpenAPI 3.0.3 specification (source of truth)
 │   ├── services/
 │   │   ├── auth.ts            # Multi-tenant API key auth (SHA-256 hashing)
+│   │   ├── logger.ts          # Structured Pino logger & daily rotation
 │   │   └── storage.ts         # S3 / GCS / Azure storage provider abstraction
 │   └── db/
 │       ├── index.ts           # PostgreSQL connection (Drizzle)
-│       ├── schema.ts          # Table definitions (runs, test cases, attachments)
+│       ├── migrate.ts         # Migration runner
+│       ├── schema.ts          # Table definitions (tenants, api_keys, runs, test cases, test details, attachments)
 │       └── migrations/        # Generated Drizzle migrations
 └── tsconfig.json
 ```

@@ -136,7 +136,7 @@ export default defineConfig({
           mode: 'remote',
           // serverUrl and apiKey come from your environment / CI secrets
           serverUrl: process.env.ZEN_SERVER_URL,
-          apiKey: process.env.ZEN_REPORTER_API_KEY,
+          apiKey: process.env.ZEN_SERVER_API_KEY,
           projectId: 'default-project',
         },
       },
@@ -159,7 +159,7 @@ export default defineConfig({
           mode: 'remote',
           // serverUrl and apiKey come from your environment / CI secrets
           serverUrl: process.env.ZEN_SERVER_URL,
-          apiKey: process.env.ZEN_REPORTER_API_KEY,
+          apiKey: process.env.ZEN_SERVER_API_KEY,
           projectId: 'default-project',
         },
       }),

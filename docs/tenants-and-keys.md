@@ -70,7 +70,7 @@ Recommended pattern: create the tenant first, then add only the keys you actuall
 - **Every key has a unique value.** Each key is stored with a unique hash of its value, so no two keys can share the same plaintext - reusing an existing value (for example via `--key` or `--key-env`) fails with `An API key with that value already exists. Provide a unique key or omit --key/--key-env to generate one.`
 - **Never pass plaintext via `--key`.** Use generated keys or `--key-env`; the plaintext is printed exactly once, so store it in your secret manager or CI secrets immediately.
 - **Rotate by creating a new key and revoking the old** (`zs key revoke <keyId>`); there is no in-place key mutation. Revoke immediately on a suspected leak.
-- **Runners read keys from the environment** (`ZEN_REPORTER_API_KEY` sourced from CI secrets), never committed to the repository.
+- **Runners read keys from the environment** (`ZEN_SERVER_API_KEY` sourced from CI secrets), never committed to the repository.
 
 ### Shared vs individual team keys
 

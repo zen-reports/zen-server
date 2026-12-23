@@ -448,7 +448,7 @@ Returns public table names, column names, data types, and nullability from `info
     {
       "name": "runs",
       "columns": [
-        { "name": "id", "type": "uuid", "nullable": false },
+        { "name": "id", "type": "text", "nullable": false },
         { "name": "project_id", "type": "text", "nullable": false }
       ]
     }

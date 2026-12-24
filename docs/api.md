@@ -402,11 +402,12 @@ _(Note: `projectId` is optional; when provided with a project-scoped API key, it
   "headers": {},
   "s3Key": "default-tenant/2026-11-04T17-00-00__unit-tests/1793810797701-trace.zip",
   "storageKey": "default-tenant/2026-11-04T17-00-00__unit-tests/1793810797701-trace.zip",
-  "bucket": "zen-reports"
+  "bucket": "zen-reports",
+  "uploadTimeoutMs": 300000
 }
 ```
 
-_(Note: For Azure Blob Storage, `headers` will include `{"x-ms-blob-type": "BlockBlob"}` which `RemoteHistoryStore` automatically transmits._)
+_(Note: For Azure Blob Storage, `headers` will include `{"x-ms-blob-type": "BlockBlob"}` which `RemoteHistoryStore` automatically transmits. `uploadTimeoutMs` is an optional client upload timeout hint in milliseconds used when a client omits its own override.)_
 
 The client then executes a direct HTTP PUT:
 

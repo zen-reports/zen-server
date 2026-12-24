@@ -734,6 +734,13 @@ runsRouter.get('/:runId/tests/:testId', async (c) => {
 });
 
 /**
+ * Default client attachment upload timeout hint (ms) returned by the presign endpoint.
+ * Mirrors `DEFAULT_ATTACHMENT_UPLOAD_TIMEOUT_MS` in `@zen-reports/zen-core` and must stay
+ * at or below the 3600s presigned URL expiry.
+ */
+const DEFAULT_ATTACHMENT_UPLOAD_TIMEOUT_MS = 300_000;
+
+/**
  * POST /api/v1/runs/:runId/attachments/presign - Request presigned upload URL for binary attachment
  */
 runsRouter.post('/:runId/attachments/presign', async (c) => {
@@ -783,5 +790,6 @@ runsRouter.post('/:runId/attachments/presign', async (c) => {
     s3Key,
     storageKey: s3Key,
     bucket: BUCKET_NAME,
+    uploadTimeoutMs: DEFAULT_ATTACHMENT_UPLOAD_TIMEOUT_MS,
   });
 });

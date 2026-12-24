@@ -880,6 +880,12 @@ export const openApiSpec = {
           s3Key: { type: 'string', description: 'Object storage key (legacy name).' },
           storageKey: { type: 'string', description: 'Object storage key (preferred).' },
           bucket: { type: 'string', description: 'Bucket/container name.' },
+          uploadTimeoutMs: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Optional server-suggested client upload timeout in milliseconds for the PUT request.',
+          },
         },
         required: ['uploadUrl', 'headers', 's3Key', 'storageKey', 'bucket'],
       },

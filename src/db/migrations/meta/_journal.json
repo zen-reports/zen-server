@@ -15,6 +15,13 @@
       "when": 1797700000000,
       "tag": "0001_enable_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798146137105,
+      "tag": "0002_daily_martin_li",
+      "breakpoints": true
     }
   ]
 }

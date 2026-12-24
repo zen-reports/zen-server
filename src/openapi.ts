@@ -104,7 +104,8 @@ export const openApiSpec = {
         tags: ['Runs'],
         summary: 'Ingest a completed test run',
         description: [
-          'Ingests a completed test execution run, test cases, and attachment records.',
+          'Ingests a completed test execution run, test cases, attachment records, and optional',
+          'configuration/system/attachment upload notices.',
           'Re-ingesting an existing `runId` owned by the same tenant updates the run record and',
           'replaces its attachment rows idempotently; a `runId` owned by another tenant returns',
           '`409 Conflict`.',
@@ -555,6 +556,22 @@ export const openApiSpec = {
             type: 'string',
             description: 'Target SUT environment (e.g. `staging`, `prod`).',
           },
+          configWarnings: {
+            type: 'array',
+            description: 'Optional configuration warning strings emitted during the run.',
+            items: { type: 'string' },
+          },
+          systemNotices: {
+            type: 'array',
+            description: 'Optional non-attachment system notice strings for the run.',
+            items: { type: 'string' },
+          },
+          notices: {
+            type: 'array',
+            description:
+              'Optional structured per-attachment upload notices recorded when uploads are skipped or fail.',
+            items: { $ref: '#/components/schemas/AttachmentNotice' },
+          },
           testCases: {
             type: 'array',
             description: 'Lightweight test case rows. Empty arrays are treated as absent.',
@@ -684,8 +701,48 @@ export const openApiSpec = {
           osName: { type: 'string', nullable: true },
           executionEnvironment: { type: 'string', nullable: true },
           testEnvironment: { type: 'string', nullable: true },
+          configWarnings: { type: 'array', nullable: true, items: { type: 'string' } },
+          systemNotices: { type: 'array', nullable: true, items: { type: 'string' } },
           createdAt: { type: 'string', format: 'date-time' },
         },
+      },
+      RunDetail: {
+        allOf: [
+          { $ref: '#/components/schemas/Run' },
+          {
+            type: 'object',
+            properties: {
+              notices: {
+                type: 'array',
+                nullable: true,
+                description: 'Structured attachment upload notices recorded during ingestion.',
+                items: { $ref: '#/components/schemas/AttachmentNotice' },
+              },
+            },
+          },
+        ],
+      },
+      AttachmentNotice: {
+        type: 'object',
+        description: 'Structured notice for a skipped or failed remote attachment upload.',
+        properties: {
+          severity: { type: 'string', enum: ['warning', 'error'] },
+          category: { type: 'string', example: 'size-limit' },
+          reason: { type: 'string', example: '500.00 MiB exceeds the 200.00 MiB limit' },
+          attachment: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', example: 'trace.zip' },
+              sizeBytes: { type: 'integer' },
+              testFile: { type: 'string' },
+              testTitle: { type: 'string' },
+              project: { type: 'string' },
+              testId: { type: 'string' },
+            },
+            required: ['name'],
+          },
+        },
+        required: ['severity', 'category', 'reason', 'attachment'],
       },
       RunListResponse: {
         type: 'object',
@@ -751,7 +808,7 @@ export const openApiSpec = {
       RunDetailResponse: {
         type: 'object',
         properties: {
-          run: { $ref: '#/components/schemas/Run' },
+          run: { $ref: '#/components/schemas/RunDetail' },
           testCases: { type: 'array', items: { $ref: '#/components/schemas/TestCase' } },
           attachments: { type: 'array', items: { $ref: '#/components/schemas/Attachment' } },
         },

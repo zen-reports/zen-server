@@ -130,6 +130,23 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
   "osName": "Linux",
   "executionEnvironment": "ci",
   "testEnvironment": "staging",
+  "configWarnings": ["Unknown configuration key \"tme\"."],
+  "systemNotices": ["info:Database vacuum completed."],
+  "notices": [
+    {
+      "severity": "warning",
+      "category": "size-limit",
+      "reason": "500.00 MiB exceeds the 200.00 MiB maxAttachmentSizeBytes limit",
+      "attachment": {
+        "name": "screenshot.png",
+        "sizeBytes": 524288000,
+        "testFile": "auth.spec.ts",
+        "testTitle": "user can log in",
+        "project": "chromium",
+        "testId": "2026-11-04T17-00-00__unit-tests::chromium::auth.spec.ts::user can log in"
+      }
+    }
+  ],
   "testCases": [
     {
       "id": "2026-11-04T17-00-00__unit-tests::chromium::auth.spec.ts::user can log in",
@@ -174,7 +191,9 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
 
 **Error Responses**:
 
-- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `projectId`, `startedAt`, `endedAt`), invalid timestamps, or non-array `testCases`/`attachments`.
+- `400 Bad Request`: Invalid JSON body, missing required fields (`runId`, `runName`, `projectId`, `startedAt`, `endedAt`), invalid timestamps, non-array `testCases`/`attachments`, or malformed `configWarnings`/`systemNotices`/`notices` entries.
+  - `configWarnings` and `systemNotices`: optional string arrays (max `100` entries, max `1000` characters per entry).
+  - `notices`: optional array (max `1000` entries) of objects with `severity` (`"warning"` or `"error"`), non-empty `category` string (max `256` chars; forward-compatible), non-empty `reason` (max `1000` chars), and `attachment` object with non-empty `name` (max `256` chars) plus optional non-negative integer `sizeBytes` and linkage strings (`testFile`, `testTitle`, `project`, `testId`).
 - `403 Forbidden`: `projectId` does not match the authenticated project-scoped API key.
 - `409 Conflict`: `runId` already exists for a different tenant.
 
@@ -182,7 +201,7 @@ Ingests a completed test execution run, test cases, and attachment records. Re-i
 
 #### `GET /api/v1/runs`
 
-Returns a paginated list of test runs belonging to the tenant (and scoped project, if using a project-scoped API key).
+Returns a paginated list of test runs belonging to the tenant (and scoped project, if using a project-scoped API key). To keep list responses lean, the `notices` column is excluded from items returned by this endpoint; fetch `GET /api/v1/runs/:runId` for the full `notices` array.
 
 **Query Parameters**:
 
@@ -229,7 +248,7 @@ Returns a paginated list of test runs belonging to the tenant (and scoped projec
 
 #### `GET /api/v1/runs/:runId`
 
-Retrieves run summary metrics, lightweight test cases, and attachment records for a specific run.
+Retrieves run summary metrics (including `configWarnings`, `systemNotices`, and structured attachment `notices`), lightweight test cases, and attachment records for a specific run.
 
 **Response (`200 OK`)**:
 

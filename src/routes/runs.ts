@@ -107,6 +107,153 @@ async function resolveRunName(
   return rawTestRunName.replaceAll('{N}', String(nextN));
 }
 
+interface IncomingAttachmentNotice {
+  severity: 'warning' | 'error';
+  category: string;
+  reason: string;
+  attachment: {
+    name: string;
+    sizeBytes?: number;
+    testFile?: string;
+    testTitle?: string;
+    project?: string;
+    testId?: string;
+  };
+}
+
+const MAX_STRING_NOTICES = 100;
+const MAX_NOTICE_STRING_LENGTH = 1000;
+const MAX_ATTACHMENT_NOTICES = 1000;
+const MAX_ATTACHMENT_FIELD_LENGTH = 256;
+
+/**
+ * Validates and normalizes an optional array of notice strings (`configWarnings` / `systemNotices`).
+ *
+ * @param value - Raw field from the ingestion payload.
+ * @param fieldName - Field name used in validation error messages.
+ * @returns Normalized string array (or null when absent/empty), or an error message on invalid input.
+ */
+function parseOptionalStringArray(
+  value: unknown,
+  fieldName: string
+): { ok: true; value: string[] | null } | { ok: false; error: string } {
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (!Array.isArray(value)) {
+    return { ok: false, error: `${fieldName} must be an array of strings` };
+  }
+  if (value.length > MAX_STRING_NOTICES) {
+    return { ok: false, error: `${fieldName} exceeds maximum length of ${MAX_STRING_NOTICES}` };
+  }
+  const normalized: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      return { ok: false, error: `${fieldName} must contain only strings` };
+    }
+    const trimmed = item.trim();
+    if (trimmed.length > MAX_NOTICE_STRING_LENGTH) {
+      return {
+        ok: false,
+        error: `${fieldName} entries must not exceed ${MAX_NOTICE_STRING_LENGTH} characters`,
+      };
+    }
+    if (trimmed) {
+      normalized.push(trimmed);
+    }
+  }
+  return { ok: true, value: jsonIfPresent(normalized) };
+}
+
+/**
+ * Validates and normalizes an optional array of structured attachment upload notices.
+ *
+ * Validates `severity` (`'warning' | 'error'`), non-empty `category` (forward-compatible string),
+ * non-empty `reason`, non-empty `attachment.name`, integer `sizeBytes`, and bounded lengths.
+ *
+ * @param value - Raw `notices` field from the ingestion payload.
+ * @returns Normalized notice array (or null when absent/empty), or an error message on invalid input.
+ */
+function parseOptionalAttachmentNotices(
+  value: unknown
+): { ok: true; value: IncomingAttachmentNotice[] | null } | { ok: false; error: string } {
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (!Array.isArray(value)) {
+    return { ok: false, error: 'notices must be an array' };
+  }
+  if (value.length > MAX_ATTACHMENT_NOTICES) {
+    return { ok: false, error: `notices exceeds maximum length of ${MAX_ATTACHMENT_NOTICES}` };
+  }
+  const normalized: IncomingAttachmentNotice[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const entry = value[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return { ok: false, error: `notices[${i}] must be an object` };
+    }
+    const obj = entry as Record<string, unknown>;
+    if (obj.severity !== 'warning' && obj.severity !== 'error') {
+      return { ok: false, error: `notices[${i}].severity must be "warning" or "error"` };
+    }
+    const category = typeof obj.category === 'string' ? obj.category.trim() : '';
+    if (!category || category.length > MAX_ATTACHMENT_FIELD_LENGTH) {
+      return {
+        ok: false,
+        error: `notices[${i}].category must be a non-empty string up to ${MAX_ATTACHMENT_FIELD_LENGTH} characters`,
+      };
+    }
+    const reason = typeof obj.reason === 'string' ? obj.reason.trim() : '';
+    if (!reason || reason.length > MAX_NOTICE_STRING_LENGTH) {
+      return {
+        ok: false,
+        error: `notices[${i}].reason must be a non-empty string up to ${MAX_NOTICE_STRING_LENGTH} characters`,
+      };
+    }
+    const rawAtt = obj.attachment;
+    if (!rawAtt || typeof rawAtt !== 'object' || Array.isArray(rawAtt)) {
+      return { ok: false, error: `notices[${i}].attachment must be an object` };
+    }
+    const att = rawAtt as Record<string, unknown>;
+    const name = typeof att.name === 'string' ? att.name.trim() : '';
+    if (!name || name.length > MAX_ATTACHMENT_FIELD_LENGTH) {
+      return {
+        ok: false,
+        error: `notices[${i}].attachment.name must be a non-empty string up to ${MAX_ATTACHMENT_FIELD_LENGTH} characters`,
+      };
+    }
+    const attachment: IncomingAttachmentNotice['attachment'] = { name };
+    if (typeof att.sizeBytes === 'number') {
+      if (!Number.isInteger(att.sizeBytes) || att.sizeBytes < 0) {
+        return {
+          ok: false,
+          error: `notices[${i}].attachment.sizeBytes must be a non-negative integer`,
+        };
+      }
+      attachment.sizeBytes = att.sizeBytes;
+    }
+    if (typeof att.testFile === 'string' && att.testFile.trim()) {
+      attachment.testFile = att.testFile.trim().slice(0, MAX_NOTICE_STRING_LENGTH);
+    }
+    if (typeof att.testTitle === 'string' && att.testTitle.trim()) {
+      attachment.testTitle = att.testTitle.trim().slice(0, MAX_NOTICE_STRING_LENGTH);
+    }
+    if (typeof att.project === 'string' && att.project.trim()) {
+      attachment.project = att.project.trim().slice(0, MAX_ATTACHMENT_FIELD_LENGTH);
+    }
+    if (typeof att.testId === 'string' && att.testId.trim()) {
+      attachment.testId = att.testId.trim().slice(0, MAX_NOTICE_STRING_LENGTH);
+    }
+    normalized.push({
+      severity: obj.severity,
+      category,
+      reason,
+      attachment,
+    });
+  }
+  return { ok: true, value: jsonIfPresent(normalized) };
+}
+
 /**
  * GET /api/v1/runs - Paginated list of runs for the tenant
  */
@@ -126,6 +273,7 @@ runsRouter.get('/', async (c) => {
   const [tenantRuns, [countResult]] = await Promise.all([
     db.query.runs.findMany({
       where: whereClause,
+      columns: { notices: false },
       orderBy: [desc(runs.startedAt)],
       limit,
       offset,
@@ -233,6 +381,9 @@ runsRouter.post('/', async (c) => {
     osName,
     executionEnvironment,
     testEnvironment,
+    configWarnings: rawConfigWarnings,
+    systemNotices: rawSystemNotices,
+    notices: rawNotices,
     testCases: rawTestCases = [],
     attachments: rawAttachments = [],
   } = rawBody;
@@ -255,6 +406,21 @@ runsRouter.post('/', async (c) => {
 
   if (!Array.isArray(rawTestCases) || !Array.isArray(rawAttachments)) {
     return c.json({ error: 'testCases and attachments must be arrays' }, 400);
+  }
+
+  const parsedConfigWarnings = parseOptionalStringArray(rawConfigWarnings, 'configWarnings');
+  if (!parsedConfigWarnings.ok) {
+    return c.json({ error: parsedConfigWarnings.error }, 400);
+  }
+
+  const parsedSystemNotices = parseOptionalStringArray(rawSystemNotices, 'systemNotices');
+  if (!parsedSystemNotices.ok) {
+    return c.json({ error: parsedSystemNotices.error }, 400);
+  }
+
+  const parsedNotices = parseOptionalAttachmentNotices(rawNotices);
+  if (!parsedNotices.ok) {
+    return c.json({ error: parsedNotices.error }, 400);
   }
 
   const incomingProjectId =
@@ -329,6 +495,9 @@ runsRouter.post('/', async (c) => {
         typeof testEnvironment === 'string' && testEnvironment.trim()
           ? testEnvironment.trim()
           : null,
+      configWarnings: parsedConfigWarnings.value,
+      systemNotices: parsedSystemNotices.value,
+      notices: parsedNotices.value,
     };
 
     // Insert or update run only when owned by the same tenant

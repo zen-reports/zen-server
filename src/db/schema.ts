@@ -88,6 +88,23 @@ export const runs = pgTable(
     osName: text('os_name'),
     executionEnvironment: text('execution_environment'),
     testEnvironment: text('test_environment'),
+    configWarnings: jsonb('config_warnings').$type<string[]>(),
+    systemNotices: jsonb('system_notices').$type<string[]>(),
+    notices: jsonb('notices').$type<
+      Array<{
+        severity: 'warning' | 'error';
+        category: string;
+        reason: string;
+        attachment: {
+          name: string;
+          sizeBytes?: number;
+          testFile?: string;
+          testTitle?: string;
+          project?: string;
+          testId?: string;
+        };
+      }>
+    >(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
